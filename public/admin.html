@@ -3,26 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>管理后台 · 答题岛 Datidao</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235645D4'/%3E%3Ctext x='16' y='24' font-size='22' font-weight='bold' text-anchor='middle' fill='white'%3E%3F%3C/text%3E%3C/svg%3E" />
-  <script>
-    /* 设备类型判定：电脑/手机两套样式完全分开（data-device），与窗口宽窄无关 */
-    (function () {
-      var d = 'desktop';
-      try {
-        if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) d = 'mobile';
-      } catch (e) {}
-      document.documentElement.setAttribute('data-device', d);
-    })();
-  </script>
+  <title>管理后台 · 刷题小程序</title>
   <link rel="stylesheet" href="style.css" />
-  <link rel="preload" as="style" onload="this.onload=null;this.rel='stylesheet'" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Noto+Sans+SC:wght@400;500;600;700;800&amp;display=swap" />
 </head>
 <body>
   <header class="admin-topbar">
-    <div class="brand">⚙️ 管理后台 · 答题岛</div>
+    <div class="brand">⚙️ 管理后台</div>
     <div class="spacer"></div>
-    <a href="/" class="link-btn">← 回到答题岛</a>
+    <a href="/" class="link-btn">← 回到刷题</a>
     <button id="btnAdminLogout" class="link-btn">退出登录</button>
   </header>
 
@@ -33,18 +21,17 @@
     <section class="card">
       <h3>概览</h3>
       <div id="statGrid" class="stat-grid"></div>
-      <p class="hint" id="feedbackUnreadHint" style="margin-top:12px;"></p>
     </section>
 
     <!-- 品牌设置 -->
-    <section class="card super-only">
+    <section class="card">
       <h3>品牌设置</h3>
       <p class="hint">自定义网站名称与 Logo，会同时生效在主页顶部、浏览器标签页和登录页面上。</p>
       <div class="brand-grid">
         <div class="brand-fields">
           <label class="field">
             <span>网站名称</span>
-            <input type="text" id="brandName" placeholder="留空则显示「答题岛」" maxlength="30" />
+            <input type="text" id="brandName" placeholder="留空则显示「刷题小程序」" maxlength="30" />
           </label>
           <label class="field">
             <span>Logo 图片地址（可选）</span>
@@ -65,26 +52,26 @@
           <span class="hint">效果预览</span>
           <div class="preview-box">
             <div class="pv-logo" id="brandPreviewLogo">📚</div>
-            <span class="pv-name" id="brandPreviewName">答题岛</span>
+            <span class="pv-name" id="brandPreviewName">刷题小程序</span>
           </div>
         </div>
       </div>
     </section>
 
     <!-- 注册设置 -->
-    <section class="card super-only">
+    <section class="card">
       <h3>注册与上传设置</h3>
       <div class="setting-row">
         <div class="setting-info">
           <b>开放自助注册</b>
-          <small>关闭后只能由管理员在后台创建舷号（邀请码）分派账号。</small>
+          <small>关闭后只能由管理员在后台创建邀请码分派账号。</small>
         </div>
         <label class="switch"><input type="checkbox" id="setAllowRegister" /><span></span></label>
       </div>
       <div class="setting-row">
         <div class="setting-info">
-          <b>注册需要舷号（邀请码）</b>
-          <small>开启后，新用户注册时必须填写管理员创建的舷号（邀请码）。</small>
+          <b>注册需要邀请码</b>
+          <small>开启后，新用户注册时必须填写管理员创建的邀请码。</small>
         </div>
         <label class="switch"><input type="checkbox" id="setNeedCode" /><span></span></label>
       </div>
@@ -108,9 +95,9 @@
       </div>
     </section>
 
-    <!-- 舷号（邀请码） -->
+    <!-- 邀请码 -->
     <section class="card">
-      <h3>舷号（邀请码）管理</h3>
+      <h3>邀请码管理</h3>
       <div class="form-grid">
         <label class="field">
           <span>生成数量</span>
@@ -127,8 +114,8 @@
         <label class="field">
           <span>注册后角色</span>
           <select id="invRole">
-            <option value="crew">船员（普通用户）</option>
-            <option value="captain">舰长（管理员）</option>
+            <option value="user">普通用户</option>
+            <option value="admin">管理员</option>
           </select>
         </label>
         <label class="field">
@@ -136,13 +123,8 @@
           <input type="text" id="invNote" placeholder="如：给张三" />
         </label>
       </div>
-      <div class="field" style="margin-top:12px;">
-        <span>共享分类标签（可选）</span>
-        <small class="hint">用此舷号注册的账号可见并使用所选标签；留空则不共享。</small>
-        <div id="invTagPicker" class="bp-tags" style="margin-top:8px;"></div>
-      </div>
       <div class="actions">
-        <button id="btnCreateInvite" class="primary">生成舷号（邀请码）</button>
+        <button id="btnCreateInvite" class="primary">生成邀请码</button>
         <span id="inviteMsg" class="msg"></span>
       </div>
       <div id="inviteList" class="bank-list" style="margin-top:14px;"></div>
@@ -150,67 +132,26 @@
 
     <!-- 账号 -->
     <section class="card">
-      <div class="admin-list-head">
-        <h3>账号管理</h3>
-        <span class="list-count" id="adminUserCount"></span>
-        <span class="spacer"></span>
-        <button id="btnRefreshUsers" class="btn-sm">刷新</button>
+      <h3>账号管理</h3>
+      <div id="adminUserList" class="bank-list"></div>
+      <div class="actions">
+        <button id="btnRefreshUsers">刷新列表</button>
+        <span class="hint">管理员可重置密码、切换角色、删除账号。</span>
       </div>
-      <div id="adminUserList" class="bank-list admin-scroll-list"></div>
-      <p class="hint admin-list-hint">管理员可重置密码、切换角色、删除账号。</p>
-    </section>
-
-    <!-- 成就勋章（仅超管） -->
-    <section class="card super-only">
-      <h3>成就勋章管理</h3>
-      <p class="hint">勋章对全站生效：练习结算页按正确率 / 最高连对自动授予，成就墙按累计数据点亮。停用的勋章不再参与判定。</p>
-      <div id="badgeList" class="bank-list"></div>
-      <div class="actions" style="margin-top:12px;">
-        <button id="btnAddBadge">＋ 新增勋章</button>
-        <button id="btnSaveBadges" class="primary">保存勋章设置</button>
-        <span id="badgesMsg" class="msg"></span>
-      </div>
-    </section>
-
-    <!-- 全站公告（仅超管） -->
-    <section class="card super-only">
-      <h3>全站公告管理</h3>
-      <p class="hint">公告显示在首页留白处，可发布多条；置顶公告在首页以更大字号和醒目颜色展示。关闭的公告对当前浏览器不再显示，重新发布（新 id）会再次提示。</p>
-      <div id="announcementList" class="bank-list"></div>
-      <div class="actions" style="margin-top:12px;">
-        <button id="btnAddAnnouncement">＋ 新增公告</button>
-        <button id="btnSaveAnnouncements" class="primary">保存公告</button>
-        <span id="announcementsMsg" class="msg"></span>
-      </div>
-    </section>
-
-    <!-- 用户反馈（仅超管） -->
-    <section class="card super-only">
-      <div class="admin-list-head">
-        <h3>用户反馈</h3>
-        <span class="list-count" id="feedbackUnreadCount"></span>
-        <span class="spacer"></span>
-        <button id="btnFeedbackReadAll" class="btn-sm">全部标为已读</button>
-        <button id="btnRefreshFeedback" class="btn-sm">刷新</button>
-      </div>
-      <p class="hint">用户从「我的」页提交的意见建议与 BUG 反馈，可标记已读、回复或删除。</p>
-      <div id="feedbackList" class="bank-list admin-scroll-list"></div>
     </section>
 
     <!-- 题库 -->
     <section class="card">
-      <div class="admin-list-head">
-        <h3>题库管理</h3>
-        <span class="list-count" id="adminBankCount"></span>
-        <span class="spacer"></span>
-        <button id="btnRefreshBanks" class="btn-sm">刷新</button>
+      <h3>题库管理</h3>
+      <div id="adminBankList" class="bank-list"></div>
+      <div class="actions">
+        <button id="btnRefreshBanks">刷新列表</button>
+        <span class="hint">「编辑」会回到主页打开题目编辑器。</span>
       </div>
-      <div id="adminBankList" class="bank-list admin-scroll-list"></div>
-      <p class="hint admin-list-hint">「编辑」会回到主页打开题目编辑器。</p>
     </section>
 
     <!-- 备份与还原 -->
-    <section class="card super-only">
+    <section class="card">
       <h3>备份与还原</h3>
       <p class="hint">备份会把账号、题库、进度、错题、收藏全部打包成一个 JSON 文件。</p>
       <div class="actions">
@@ -238,7 +179,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="ui-modal.js"></script>
   <script src="admin.js"></script>
 </body>
 </html>

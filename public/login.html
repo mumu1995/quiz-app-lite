@@ -3,26 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>登录 · 答题岛 Datidao</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235645D4'/%3E%3Ctext x='16' y='24' font-size='22' font-weight='bold' text-anchor='middle' fill='white'%3E%3F%3C/text%3E%3C/svg%3E" />
-  <script>
-    /* 设备类型判定：电脑/手机两套样式完全分开（data-device），与窗口宽窄无关 */
-    (function () {
-      var d = 'desktop';
-      try {
-        if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) d = 'mobile';
-      } catch (e) {}
-      document.documentElement.setAttribute('data-device', d);
-    })();
-  </script>
+  <title>登录 · 刷题小程序</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%F0%9F%93%9A%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body class="login-body">
   <div class="login-wrap">
     <div class="login-brand">
-      <div class="logo" id="brandLogo">?</div>
-      <h1 id="brandName">答题岛 <small>Datidao</small></h1>
-      <p class="slogan">每一次作答，都是一次靠岸。<br />独立进度 · 错题集 · 收藏夹 · 模拟考试</p>
+      <div class="logo" id="brandLogo">📚</div>
+      <h1 id="brandName">刷题小程序</h1>
+      <p class="slogan">每人独立的进度 · 错题集 · 收藏夹</p>
     </div>
 
     <div class="auth-card">
@@ -34,7 +24,7 @@
         <input type="text" id="authUser" placeholder="用户名" autocomplete="username" />
         <input type="password" id="authPass" placeholder="密码（至少 6 位）" autocomplete="current-password" />
         <input type="password" id="authPass2" placeholder="确认密码" class="hidden" autocomplete="new-password" />
-        <input type="text" id="authCode" placeholder="舷号（邀请码）" class="hidden" />
+        <input type="text" id="authCode" placeholder="邀请码" class="hidden" />
         <button id="btnAuth" class="primary">登录</button>
         <p class="auth-msg" id="authMsg"></p>
         <p class="auth-hint hidden" id="authHint"></p>

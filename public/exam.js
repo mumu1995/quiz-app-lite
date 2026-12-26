@@ -8,7 +8,6 @@ let examAnswers = {};      // { qid: number[] | string }  填空存字符串
 let examTimeLimit = 0;     // 秒，0 = 不限时
 let examRemaining = 0;
 let examTimerId = null;
-let examStartAt = 0;       // 开考时间（成绩页总用时）
 let examLastResults = [];  // 交卷后的逐题结果
 
 // 本地判分（与 server.js checkAnswer 完全对齐）
@@ -72,7 +71,6 @@ async function startExam() {
     $('#examReview').classList.add('hidden');
     $('#examArea').classList.remove('hidden');
     $('#examResult').classList.add('hidden');
-    examStartAt = Date.now();
     renderExamQuestion();
     startExamTimer();
   } catch (e) { toast(e.message); }
@@ -129,7 +127,6 @@ function renderExamQuestion() {
   if (!q) return;
   $('#examQIndex').textContent = `${examIdx + 1} / ${examOrder.length}`;
   $('#examType').textContent = TYPE_LABEL[q.type] || q.type;
-  $('#examType').className = 'tag ' + (TYPE_CLASS[q.type] || '');
   $('#examJump').max = examOrder.length;
   $('#examJump').value = examIdx + 1;
   $('#examBody').textContent = q.question;
@@ -244,47 +241,12 @@ async function submitExam(auto) {
     }
   }
 
-  // 画布模板成绩页：深蓝 Hero + 大分数 + 三色统计 + 错题回顾
-  const elapsed = examStartAt ? Math.max(0, Math.round((Date.now() - examStartAt) / 1000)) : 0;
-  const timeStr = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
-
-  // 记录近 20 次模拟成绩（datidao 成绩记录）
-  try {
-    if (window.__datidao && typeof window.__datidao.recordExam === 'function') {
-      window.__datidao.recordExam({
-        name: examBank.name, score: score, correct: correctCount, total: total
-      });
-    }
-  } catch (e) {}
-  const fmtAns = r => {
-    const q = r.q;
-    if (q.type === 'fill') return (r.your != null && String(r.your).trim()) ? String(r.your) : '未作答';
-    return (Array.isArray(r.your) ? r.your : []).map(x => String.fromCharCode(65 + x)).join('') || '未作答';
-  };
-  const fmtCorrect = q => (q.answerIndices || []).map(x => String.fromCharCode(65 + x)).join('') || q.answerText || '';
-  const wrongItems = results.map((r, i) => ({ r, i })).filter(x => !x.r.correct).slice(0, 5);
-
   $('#examArea').classList.add('hidden');
   $('#examScore').classList.remove('hidden');
   $('#examScoreBody').innerHTML = `
-    <div class="score-hero">
-      <div class="score-kicker">本次挑战已完成 · ${escapeHtml(examBank.name)} · 共 ${total} 题</div>
-      <div class="exam-score-big">${score}<span>分</span></div>
-      <div class="exam-score-sub">答对 ${correctCount} 题 · 答错 ${wrongCount} 题 · 正确率 ${score}%</div>
-      <div class="score-badge">${score >= 80 ? '答得漂亮，继续保持！' : '再练一组，稳稳提升'}</div>
-      <div class="exam-score-bar"><div style="width:${score}%;"></div></div>
-    </div>
-    <div class="score-stats">
-      <div class="score-stat"><b>${correctCount}/${total}</b><span>答对题数</span></div>
-      <div class="score-stat"><b>${timeStr}</b><span>总用时</span></div>
-      <div class="score-stat"><b>${score}%</b><span>正确率</span></div>
-    </div>
-    <div class="score-panel-title"><h3>错题回顾</h3><span class="hint">共 ${wrongCount} 题 · 点「查看解析」看完整解析</span></div>
-    ${wrongItems.length ? wrongItems.map(({ r, i }) => `
-      <div class="score-wrong">
-        <div class="q-text">第 ${i + 1} 题 · ${escapeHtml(r.q.question)}</div>
-        <div class="mini">你的答案：${escapeHtml(fmtAns(r))}　正确答案：${escapeHtml(fmtCorrect(r.q))}</div>
-      </div>`).join('') : '<div class="card"><p class="hint">全部答对，太棒了！</p></div>'}`;
+    <div class="exam-score-big">${score}<span>分</span></div>
+    <div class="exam-score-sub">共 ${total} 题 · 答对 ${correctCount} · 答错 ${wrongCount} · 正确率 ${score}%</div>
+    <div class="exam-score-bar"><div style="width:${score}%;"></div></div>`;
 }
 $('#btnExamSubmit').addEventListener('click', () => submitExam(false));
 
@@ -310,7 +272,7 @@ function showExamReview() {
     item.className = 'card ' + (r.correct ? 'review-ok' : 'review-no');
     item.style.marginBottom = '12px';
     item.innerHTML = `
-      <div class="q-meta"><span class="tag ${TYPE_CLASS[q.type] || ''}">${TYPE_LABEL[q.type]}</span>
+      <div class="q-meta"><span class="tag">${TYPE_LABEL[q.type]}</span>
         <span class="prog">${r.correct ? '✅ 正确' : '❌ 错误'}</span></div>
       <div class="q-body">${i + 1}. ${escapeHtml(q.question)}</div>
       ${q.type !== 'fill' && q.options.length ? '<div class="q-options">' + q.options.map((o, x) =>

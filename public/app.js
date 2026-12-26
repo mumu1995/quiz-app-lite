@@ -12,10 +12,101 @@ function toast(msg) {
   t._timer = setTimeout(() => t.classList.add('hidden'), 2200);
 }
 
-// 通用弹窗：统一委托自有 UI 组件 UIDialog（保留原函数名供 exam.js 等调用方兼容）
-function showConfirmModal(opts) { return UIDialog.confirm(opts); }
-function showPromptModal(opts) { return UIDialog.prompt(opts); }
-function showChoiceModal(opts) { return UIDialog.choice(opts); }
+// 通用确认弹窗：返回 Promise<boolean>（点「确定」resolve true，取消/点遮罩 resolve false）
+function showConfirmModal(opts) {
+  const { title = '提示', message = '', okText = '确定', cancelText = '取消' } = opts || {};
+  return new Promise(resolve => {
+    const overlay = $('#confirmModal');
+    $('#confirmTitle').textContent = title;
+    $('#confirmMessage').textContent = message;
+    $('#confirmOk').textContent = okText;
+    $('#confirmCancel').textContent = cancelText;
+    const done = val => {
+      overlay.classList.add('hidden');
+      $('#confirmOk').removeEventListener('click', onOk);
+      $('#confirmCancel').removeEventListener('click', onCancel);
+      overlay.removeEventListener('click', onBackdrop);
+      resolve(val);
+    };
+    const onOk = () => done(true);
+    const onCancel = () => done(false);
+    const onBackdrop = e => { if (e.target === overlay) done(false); };
+    $('#confirmOk').addEventListener('click', onOk);
+    $('#confirmCancel').addEventListener('click', onCancel);
+    overlay.addEventListener('click', onBackdrop);
+    overlay.classList.remove('hidden');
+  });
+}
+
+// 通用输入弹窗：返回输入的字符串，取消返回 null
+function showPromptModal(opts) {
+  const { title = '请输入', message = '', value = '', okText = '保存', cancelText = '取消' } = opts || {};
+  return new Promise(resolve => {
+    const overlay = $('#promptModal');
+    const input = $('#promptInput');
+    $('#promptTitle').textContent = title;
+    $('#promptMessage').textContent = message;
+    $('#promptOk').textContent = okText;
+    $('#promptCancel').textContent = cancelText;
+    input.value = value == null ? '' : value;
+    const done = val => {
+      overlay.classList.add('hidden');
+      $('#promptOk').removeEventListener('click', onOk);
+      $('#promptCancel').removeEventListener('click', onCancel);
+      overlay.removeEventListener('click', onBackdrop);
+      input.removeEventListener('keydown', onKey);
+      resolve(val);
+    };
+    const onOk = () => done(input.value.trim());
+    const onCancel = () => done(null);
+    const onBackdrop = e => { if (e.target === overlay) done(null); };
+    const onKey = e => {
+      e.stopPropagation();
+      if (e.key === 'Enter') done(input.value.trim());
+      else if (e.key === 'Escape') done(null);
+    };
+    $('#promptOk').addEventListener('click', onOk);
+    $('#promptCancel').addEventListener('click', onCancel);
+    overlay.addEventListener('click', onBackdrop);
+    input.addEventListener('keydown', onKey);
+    overlay.classList.remove('hidden');
+    setTimeout(() => input.focus(), 30);
+  });
+}
+
+// 通用选择弹窗：choices = [{ value, label, desc }]，返回选中的 value，取消返回 null
+function showChoiceModal(opts) {
+  const { title = '请选择', message = '', choices = [], cancelText = '取消' } = opts || {};
+  return new Promise(resolve => {
+    const overlay = $('#choiceModal');
+    const box = $('#choiceActions');
+    $('#choiceTitle').textContent = title;
+    $('#choiceMessage').textContent = message;
+    $('#choiceCancel').textContent = cancelText;
+    box.innerHTML = choices.map(c => `
+      <button class="choice-btn" data-value="${escapeHtml(String(c.value))}">
+        <b>${escapeHtml(c.label)}</b>
+        <small>${escapeHtml(c.desc || '')}</small>
+      </button>`).join('');
+    const done = val => {
+      overlay.classList.add('hidden');
+      $('#choiceCancel').removeEventListener('click', onCancel);
+      overlay.removeEventListener('click', onBackdrop);
+      box.querySelectorAll('.choice-btn').forEach(b => b.removeEventListener('click', onPick));
+      resolve(val);
+    };
+    const onPick = e => {
+      const btn = e.currentTarget;
+      done(btn.dataset.value);
+    };
+    const onCancel = () => done(null);
+    const onBackdrop = e => { if (e.target === overlay) done(null); };
+    box.querySelectorAll('.choice-btn').forEach(b => b.addEventListener('click', onPick));
+    $('#choiceCancel').addEventListener('click', onCancel);
+    overlay.addEventListener('click', onBackdrop);
+    overlay.classList.remove('hidden');
+  });
+}
 
 // ---------- 账号：用户菜单（含管理后台 / 修改密码 / 退出登录） ----------
 let me = null;      // 当前登录用户 { id, username, displayName, role }
@@ -26,51 +117,44 @@ function gotoLogin(reason) {
   location.replace('/login?' + (reason || 'expired=1'));
 }
 
-// ---------- 三角色体系：超级管理员 / 舰长 / 船员 ----------
-function roleLabel(r) {
-  return r === 'superadmin' || r === 'admin' ? '超级管理员' : (r === 'captain' ? '舰长' : '船员');
-}
-function isManagerRole(r) { return r === 'superadmin' || r === 'captain' || r === 'admin'; }
-function isCrewRole(r) { return !isManagerRole(r); }
-
 // 用户名与身份写入「用户」页；并按角色差异化显示功能入口
 function applyUser() {
   if (!me) return;
-  const isMgr = isManagerRole(me.role);
-  $('#userAvatarBig').textContent = isMgr ? '🛡️' : '👤';
-  $('#userAvatarBig').classList.toggle('admin', isMgr);
+  const isAdmin = me.role === 'admin';
+  $('#userAvatarBig').textContent = isAdmin ? '🛡️' : '👤';
+  $('#userAvatarBig').classList.toggle('admin', isAdmin);
   // 显示实际登录账号名：昵称为空时直接显示登录名，否则昵称 + 登录名
   $('#userAccountName').textContent = me.displayName || me.username;
   $('#userLoginName').textContent = `登录账号：${me.username}`;
   const badge = $('#userRoleBadge');
-  badge.textContent = roleLabel(me.role);
-  badge.className = isMgr ? 'tag' : 'tag cyan';
-  $('#userAccountMeta').textContent = me.role === 'captain'
-    ? '可管理由你舷号（邀请码）注册的船员'
-    : (isMgr ? '可管理账号、题库与系统设置' : '进度、错题集与收藏夹仅自己可见');
-  // 「我的」页与普通用户一致，仅保留管理后台入口按角色显示
-  const adminBtn = $('#btnGoAdmin');
-  if (adminBtn) adminBtn.classList.toggle('hidden', !isMgr);
+  badge.textContent = isAdmin ? '管理员' : '普通用户';
+  badge.className = isAdmin ? 'tag' : 'tag cyan';
+  $('#userAccountMeta').textContent = isAdmin
+    ? '可管理账号、题库与系统设置'
+    : '进度、错题集与收藏夹仅自己可见';
+  // 管理员专区与后台入口仅管理员可见
+  $('#adminCard').classList.toggle('hidden', !isAdmin);
+  $('#btnGoAdmin').classList.toggle('hidden', !isAdmin);
 }
 
-// 按服务端设置控制上传入口（上传上限仅约束船员；超管/舰长不受限）
+// 按服务端设置控制上传入口（普通用户可能被管理员关闭上传权限）
 function updateUploadUI() {
-  const allowed = !!me && (isManagerRole(me.role) || envCfg.allowUpload !== false);
+  const allowed = !!me && (me.role === 'admin' || envCfg.allowUpload !== false);
   const card = $('#uploadCard');
   if (card) card.classList.toggle('hidden', !allowed);
   const tip = $('#uploadLockedTip');
   if (tip) tip.classList.toggle('hidden', allowed);
   const hint = $('#uploadQuotaHint');
-  if (hint && me && isCrewRole(me.role) && envCfg.uploadLimit > 0) {
-    hint.textContent = `船员每个账号最多上传 ${envCfg.uploadLimit} 个题库（舰长/超级管理员不限）`;
+  if (hint && me && me.role !== 'admin' && envCfg.uploadLimit > 0) {
+    hint.textContent = `每个账号最多上传 ${envCfg.uploadLimit} 个题库`;
   }
 }
 
 // ---------- 用户中心操作（改密 / 管理后台 / 退出） ----------
 $('#btnChangePwd').addEventListener('click', async () => {
-  const oldPassword = await UIDialog.prompt({ title: '修改密码', message: '请输入当前密码：', password: true });
+  const oldPassword = prompt('请输入当前密码：');
   if (oldPassword === null) return;
-  const newPassword = await UIDialog.prompt({ title: '修改密码', message: '请输入新密码（至少 6 位）：', password: true });
+  const newPassword = prompt('请输入新密码（至少 6 位）：');
   if (newPassword === null) return;
   if (newPassword.length < 6) { toast('新密码至少 6 位'); return; }
   try {
@@ -92,52 +176,6 @@ $('#btnLogout').addEventListener('click', async () => {
   location.replace('/login?logout=1');
 });
 
-// ---------- 意见建议 / BUG 反馈 ----------
-$('#btnFeedback').addEventListener('click', async () => {
-  const r = await UIDialog.form({
-    title: '意见建议 / BUG 反馈',
-    message: '感谢你的反馈！问题描述越具体，越有助于我们改进。',
-    okText: '提交',
-    fields: [
-      { key: 'type', label: '反馈类型', type: 'select', value: 'suggest',
-        options: [{ value: 'suggest', label: '💡 意见建议' }, { value: 'bug', label: '🐞 BUG 反馈' }] },
-      { key: 'text', label: '详细描述（最多 500 字）', type: 'textarea', rows: 5,
-        maxlength: 500, required: true, placeholder: '请描述你的建议或遇到的问题…' }
-    ]
-  });
-  if (!r) return;
-  try {
-    await api('/api/feedback', { method: 'POST', body: JSON.stringify({ type: r.type, text: r.text }) });
-    toast('反馈已提交，感谢你的支持！');
-    loadFeedbackCount();
-  } catch (e) { toast(e.message); }
-});
-
-async function loadFeedbackCount() {
-  const desc = $('#feedbackMineDesc');
-  if (!desc) return;
-  try {
-    const r = await api('/api/feedback/mine');
-    const n = r.feedback.length;
-    desc.textContent = n ? `已提交 ${n} 条反馈，点击查看管理员回复` : '查看已提交的反馈与管理员回复';
-  } catch (e) {}
-}
-$('#btnFeedbackMine').addEventListener('click', async () => {
-  try {
-    const r = await api('/api/feedback/mine');
-    if (!r.feedback.length) {
-      await UIDialog.alert({ title: '我的反馈', message: '你还没有提交过反馈。' });
-      return;
-    }
-    const lines = r.feedback.map(f => {
-      const date = (f.createdAt || '').slice(0, 10);
-      const type = f.type === 'bug' ? '🐞 BUG' : '💡 建议';
-      return `【${type} · ${date}】${f.text}` + (f.reply ? `\n  ↳ 管理员回复：${f.reply}` : '\n  ↳ 待处理');
-    }).join('\n\n');
-    await UIDialog.alert({ title: '我的反馈', message: lines });
-  } catch (e) { toast(e.message); }
-});
-
 // ---------- 品牌（自定义 Logo / 网站名称） ----------
 async function applyBrand() {
   try {
@@ -149,13 +187,8 @@ async function applyBrand() {
     if (b.logo) {
       const box = $('#appLogo');
       box.innerHTML = `<img src="${b.logo.replace(/"/g, '&quot;')}" alt="logo" />`;
-      box.classList.add('has-img');
       const icon = document.querySelector('link[rel="icon"]');
       if (icon) icon.href = b.logo;
-    } else {
-      const box = $('#appLogo');
-      if (box) box.textContent = '岛';
-      if (box) box.classList.remove('has-img');
     }
   } catch (e) { /* 品牌加载失败不影响主流程 */ }
 }
@@ -165,7 +198,7 @@ async function requireLogin() {
     applyBrand();
     const r = await api('/api/auth/me');
     if (!r.authEnabled && !r.user) {
-      me = { id: '_anon', username: '本机用户', displayName: '本机用户', role: 'crew' };
+      me = { id: '_anon', username: '本机用户', displayName: '本机用户', role: 'user' };
       applyUser();
       updateUploadUI();
       return true;
@@ -182,10 +215,9 @@ async function requireLogin() {
   }
 }
 
-// 管理员：账号列表（超管=全部；舰长=仅自己邀请的船员）
+// 管理员：账号列表
 async function loadUsers() {
-  if (!me || !isManagerRole(me.role)) return;
-  if (!$('#userList')) return;  // 「我的」页已移除管理员专区
+  if (!me || me.role !== 'admin') return;
   try {
     const { users } = await api('/api/users');
     const box = $('#userList');
@@ -195,26 +227,19 @@ async function loadUsers() {
       const div = document.createElement('div');
       div.className = 'bank-item';
       const isMe = me && u.id === me.id;
-      const roleTag = u.role === 'superadmin' ? '<span class="tag">超级管理员</span>'
-        : (u.role === 'captain' ? '<span class="tag warn">舰长</span>' : '<span class="tag cyan">船员</span>');
       div.innerHTML = `
         <div class="info">
-          <span class="name">${escapeHtml(u.displayName || u.username)} ${roleTag} ${isMe ? '<span class="tag blue">我</span>' : ''}</span>
-          <span class="sub">题库 ${u.bankCount} 个 · 在线会话 ${u.activeSessions} · 注册于 ${fmtDate(u.createdAt)}${u.registeredBy ? ' · 舷号（邀请码） ' + escapeHtml(u.registeredBy) : ''}</span>
+          <span class="name">${escapeHtml(u.displayName || u.username)} ${
+            u.role === 'admin' ? '<span class="tag">管理员</span>' : '<span class="tag cyan">普通用户</span>'
+          } ${isMe ? '<span class="tag blue">我</span>' : ''}</span>
+          <span class="sub">题库 ${u.bankCount} 个 · 在线会话 ${u.activeSessions} · 注册于 ${fmtDate(u.createdAt)}</span>
         </div>
         <div class="ops">
-          ${isMe || me.role !== 'superadmin' ? '' : `<select class="role-sel" data-act="role" data-id="${u.id}">
-            <option value="crew" ${u.role === 'crew' ? 'selected' : ''}>船员</option>
-            <option value="captain" ${u.role === 'captain' ? 'selected' : ''}>舰长</option>
-            <option value="superadmin" ${u.role === 'superadmin' ? 'selected' : ''}>超级管理员</option>
-          </select>`}
+          ${isMe ? '' : `<button data-act="role" data-id="${u.id}">${u.role === 'admin' ? '取消管理员' : '设为管理员'}</button>`}
           ${isMe ? '' : `<button data-act="resetpwd" data-id="${u.id}">重置密码</button>`}
           ${isMe ? '' : `<button data-act="deluser" data-id="${u.id}" class="danger">删除</button>`}
         </div>`;
       box.appendChild(div);
-    });
-    box.querySelectorAll('select[data-act="role"]').forEach(sel => {
-      sel.addEventListener('change', () => onUserAction('role', sel.dataset.id, sel.value));
     });
     box.querySelectorAll('button').forEach(btn => {
       btn.addEventListener('click', () => onUserAction(btn.dataset.act, btn.dataset.id));
@@ -222,22 +247,25 @@ async function loadUsers() {
   } catch (e) { /* 非管理员忽略 */ }
 }
 
-// 管理员操作：改角色（仅超管）/ 重置密码 / 删除账号
-async function onUserAction(act, id, roleVal) {
+// 管理员操作：角色切换 / 重置密码 / 删除账号
+async function onUserAction(act, id) {
   try {
     if (act === 'role') {
-      const role = roleVal;
-      if (!role) return;
-      await api('/api/users/' + id, { method: 'PATCH', body: JSON.stringify({ role }) });
-      toast('角色已更新为「' + roleLabel(role) + '」');
+      // 先查当前角色，再切换（列表按钮文案已提示目标动作）
+      const { users } = await api('/api/users');
+      const u = users.find(x => x.id === id);
+      if (!u) return;
+      const next = u.role === 'admin' ? 'user' : 'admin';
+      await api('/api/users/' + id, { method: 'PATCH', body: JSON.stringify({ role: next }) });
+      toast(next === 'admin' ? '已设为管理员' : '已取消管理员');
     } else if (act === 'resetpwd') {
-      const np = await UIDialog.prompt({ title: '重置密码', message: '为该账号设置新密码（至少 6 位）：', password: true });
+      const np = prompt('为该账号设置新密码（至少 6 位）：');
       if (np === null) return;
       if (np.length < 6) { toast('密码至少 6 位'); return; }
       await api('/api/users/' + id, { method: 'PATCH', body: JSON.stringify({ password: np }) });
       toast('密码已重置');
     } else if (act === 'deluser') {
-      if (!await UIDialog.confirm({ title: '删除账号', message: '确定删除该账号？其私有题库、进度与错题会一并清除。', danger: true })) return;
+      if (!confirm('确定删除该账号？其私有题库、进度与错题会一并清除。')) return;
       const r = await api('/api/users/' + id, { method: 'DELETE' });
       toast(`已删除账号${r.banksRemoved ? `（含 ${r.banksRemoved} 个题库）` : ''}`);
     }
@@ -248,7 +276,7 @@ async function onUserAction(act, id, roleVal) {
 }
 
 async function bootAfterAuth() {
-  await Promise.all([loadBanks(), loadBadgeConfigs()]);
+  await loadBanks();
   loadUsers();
   refreshBankSelects();
   if (sessionStorage.getItem('quiz_legacy_tip') === '1') {
@@ -269,7 +297,6 @@ async function api(path, opts) {
 }
 
 const TYPE_LABEL = { single: '单选', multiple: '多选', judge: '判断', fill: '填空' };
-const TYPE_CLASS = { single: 't-single', multiple: 't-multiple', judge: 't-judge', fill: 't-fill' };
 
 // ---------- Tab 切换 ----------
 $$('.tab').forEach(btn => {
@@ -290,31 +317,21 @@ $$('.tab').forEach(btn => {
 });
 
 // ---------- 手机端外壳：页面标题 / 头像入口 / 折叠与更多菜单 ----------
-const MQ_MOBILE = { get matches() {
-  try {
-    const d = document.documentElement.getAttribute('data-device');
-    if (d) return d === 'mobile';
-  } catch (e) {}
-  return window.matchMedia ? window.matchMedia('(max-width: 640px)').matches : true;
-} };
+const MQ_MOBILE = window.matchMedia('(max-width: 640px)');
 const TAB_TITLE = { bank: '题库', practice: '练习', exam: '模拟考试', wrong: '错题集', fav: '收藏', user: '用户中心' };
 
 function syncMobileChrome(tab) {
   const title = $('#mTitle');
-  if (title) title.textContent = TAB_TITLE[tab] || '答题岛';
+  if (title) title.textContent = TAB_TITLE[tab] || '刷题';
   const av = $('#mAvatar');
   if (av) av.classList.toggle('on', tab === 'user');
   if (MQ_MOBILE.matches) {
     // 切页时收起展开态，并回到页顶（移动端没有滚动记忆的必要）
-    document.querySelectorAll('.bank-item.open').forEach(el => {
-      el.classList.remove('open');
-      const b = el.querySelector('.ops-more-btn');
-      if (b) b.setAttribute('aria-expanded', 'false');
-    });
+    document.querySelectorAll('.bank-item.open').forEach(el => el.classList.remove('open'));
     const head = $('#bankHeadActions');
     if (head) head.classList.remove('open');
     const more = $('#btnBankMore');
-    if (more) { more.classList.remove('on'); more.setAttribute('aria-expanded', 'false'); }
+    if (more) more.classList.remove('on');
     window.scrollTo(0, 0);
   }
 }
@@ -336,22 +353,16 @@ if (mAvatar) {
 const bankMoreBtn = $('#btnBankMore');
 const bankHeadActions = $('#bankHeadActions');
 if (bankMoreBtn && bankHeadActions) {
-  const closeBankMore = () => {
-    bankHeadActions.classList.remove('open');
-    bankMoreBtn.classList.remove('on');
-    bankMoreBtn.setAttribute('aria-expanded', 'false');
-  };
   bankMoreBtn.addEventListener('click', e => {
     e.stopPropagation();
-    const willOpen = !bankHeadActions.classList.contains('open');
-    bankHeadActions.classList.toggle('open', willOpen);
-    bankMoreBtn.classList.toggle('on', willOpen);
-    bankMoreBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    bankHeadActions.classList.toggle('open');
+    bankMoreBtn.classList.toggle('on');
   });
-  // 点菜单里的「合并题库 / 批量导出」后收起菜单
-  bankHeadActions.querySelectorAll('button').forEach(b => b.addEventListener('click', closeBankMore));
   document.addEventListener('click', e => {
-    if (!bankHeadActions.contains(e.target) && !bankMoreBtn.contains(e.target)) closeBankMore();
+    if (!bankHeadActions.contains(e.target) && !bankMoreBtn.contains(e.target)) {
+      bankHeadActions.classList.remove('open');
+      bankMoreBtn.classList.remove('on');
+    }
   });
 }
 
@@ -380,11 +391,7 @@ document.addEventListener('click', e => {
     document.querySelectorAll('.bank-picker.open').forEach(w => w.classList.remove('open'));
   }
   if (!e.target.closest || !e.target.closest('.bank-item')) {
-    document.querySelectorAll('.bank-item.open').forEach(el => {
-      el.classList.remove('open');
-      const b = el.querySelector('.ops-more-btn');
-      if (b) b.setAttribute('aria-expanded', 'false');
-    });
+    document.querySelectorAll('.bank-item.open').forEach(el => el.classList.remove('open'));
   }
 });
 
@@ -399,31 +406,11 @@ if (MQ_MOBILE.matches) {
 // ---------- 题库管理 ----------
 let allBanks = [];        // 题库页缓存（供分类筛选 / 合并面板复用）
 let bankListTag = '';     // 题库列表当前分类（'' 全部，'__none__' 未分类）
-let badgeConfigs = [];    // 全站勋章配置（由 /api/badges 下发，超管后台可管理）
 
-// 拉取勋章配置（失败则保留空数组，结算页回退到内置默认判定）
-async function loadBadgeConfigs() {
-  try {
-    const r = await api('/api/badges');
-    if (r && Array.isArray(r.badges)) badgeConfigs = r.badges;
-    window.badgeConfigs = badgeConfigs;   // 供 datidao.js 成就墙共用
-  } catch (e) { /* 不影响主流程 */ }
-}
-
-// 标签私有化：只认自己创建或共享可见的题库，不再全站通用
-function privateTagBanks(banks) {
-  const src = banks || allBanks || [];
-  return src.filter(b => b.mine || b.shared);
-}
-// 当前账号通过舷号（邀请码）获授的共享标签
-function grantedTags() {
-  try { return (me && Array.isArray(me.sharedTags)) ? me.sharedTags : []; }
-  catch (e) { return []; }
-}
-// 统计题库里的标签及数量（仅私有可见范围）
+// 统计题库里的标签及数量
 function countTags(banks) {
   const m = new Map();
-  privateTagBanks(banks).forEach(b => (b.tags || []).forEach(t => m.set(t, (m.get(t) || 0) + 1)));
+  banks.forEach(b => (b.tags || []).forEach(t => m.set(t, (m.get(t) || 0) + 1)));
   return m;
 }
 // 分类标签行 HTML（全部 / 各标签 / 未分类）
@@ -467,11 +454,9 @@ function cleanTag(t) {
 function knownTags(except) {
   const cur = except || [];
   const m = new Map();
-  privateTagBanks().forEach(b => (b.tags || []).forEach(t => {
+  allBanks.forEach(b => (b.tags || []).forEach(t => {
     if (!cur.includes(t)) m.set(t, (m.get(t) || 0) + 1);
   }));
-  // 舷号共享标签：即使本地还没有对应题库，也允许选择
-  grantedTags().forEach(t => { if (!cur.includes(t) && !m.has(t)) m.set(t, 0); });
   return Array.from(m.entries()).sort((a, b) => a[0].localeCompare(b[0], 'zh'));
 }
 
@@ -607,19 +592,6 @@ function renderBankList() {
     const badge = b.mine
       ? (b.shared ? '<span class="tag blue">已共享</span>' : '<span class="tag">私有</span>')
       : `<span class="tag cyan">👥 ${escapeHtml(b.ownerName || '他人')}</span>`;
-    // 共享题库（非自己上传）只读：仅保留「练习」；拥有者/超管才有更多操作菜单
-    const editable = !!b.canEdit;
-    const moreMenu = editable ? `
-        <div class="ops-more">
-          <button data-act="edit" data-id="${b.id}">编辑</button>
-          <button data-act="wrong" data-id="${b.id}">错题</button>
-          <button data-act="export" data-id="${b.id}" data-name="${escapeHtml(b.name)}">导出</button>
-          <button data-act="tag" data-id="${b.id}">标签</button>
-          <button data-act="share" data-id="${b.id}">${b.shared ? '取消共享' : '共享'}</button>
-          <button data-act="rename" data-id="${b.id}">重命名</button>
-          <button data-act="del" data-id="${b.id}" class="danger">删除</button>
-        </div>
-        <button data-act="more" class="ops-more-btn" type="button" title="更多操作" aria-label="更多操作" aria-expanded="false">⋯</button>` : '';
     div.innerHTML = `
       <div class="info">
         <div class="name-row"><span class="name">${escapeHtml(b.name)}</span>${badge}</div>
@@ -628,7 +600,16 @@ function renderBankList() {
       </div>
       <div class="ops">
         <button data-act="practice" data-id="${b.id}" class="ops-main">练习</button>
-        ${moreMenu}
+        <div class="ops-more">
+          ${b.canEdit ? `<button data-act="edit" data-id="${b.id}">编辑</button>` : ''}
+          <button data-act="wrong" data-id="${b.id}">错题</button>
+          <button data-act="export" data-id="${b.id}" data-name="${escapeHtml(b.name)}">导出</button>
+          ${b.canEdit ? `<button data-act="tag" data-id="${b.id}">标签</button>` : ''}
+          ${b.canEdit ? `<button data-act="share" data-id="${b.id}">${b.shared ? '取消共享' : '共享'}</button>` : ''}
+          ${b.canEdit ? `<button data-act="rename" data-id="${b.id}">重命名</button>` : ''}
+          ${b.canEdit ? `<button data-act="del" data-id="${b.id}">删除</button>` : ''}
+        </div>
+        <button data-act="more" class="ops-more-btn" type="button" title="更多操作" aria-label="更多操作">⋯</button>
       </div>`;
     box.appendChild(div);
   });
@@ -683,27 +664,15 @@ function startRename(bankId, btn) {
 }
 
 async function onBankAction(act, id, btn) {
-  const ownerItem = btn && btn.closest ? btn.closest('.bank-item') : null;
   if (act === 'more') {
-    if (!ownerItem) return;
-    const willOpen = !ownerItem.classList.contains('open');
-    document.querySelectorAll('.bank-item.open').forEach(el => {
-      el.classList.remove('open');
-      const b = el.querySelector('.ops-more-btn');
-      if (b) b.setAttribute('aria-expanded', 'false');
-    });
-    if (willOpen) ownerItem.classList.add('open');
-    if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    const item = btn && btn.closest ? btn.closest('.bank-item') : null;
+    if (!item) return;
+    document.querySelectorAll('.bank-item.open').forEach(el => { if (el !== item) el.classList.remove('open'); });
+    item.classList.toggle('open');
     return;
   }
-  // 点在菜单项上：执行动作后收起菜单
-  if (ownerItem) {
-    ownerItem.classList.remove('open');
-    const moreBtn = ownerItem.querySelector('.ops-more-btn');
-    if (moreBtn) moreBtn.setAttribute('aria-expanded', 'false');
-  }
   if (act === 'del') {
-    if (!await UIDialog.confirm({ title: '删除题库', message: '确定删除该题库？所有人的错题与进度也会一并清除。', danger: true })) return;
+    if (!confirm('确定删除该题库？所有人的错题与进度也会一并清除。')) return;
     try { await api('/api/banks/' + id, { method: 'DELETE' }); toast('已删除'); await loadBanks(); refreshBankSelects(); }
     catch (e) { toast(e.message); }
   } else if (act === 'rename') {
@@ -760,17 +729,15 @@ async function exportBank(id, name) {
   toast(`已导出 ${fmt.toUpperCase()} 文件`);
 }
 async function exportAllBanks() {
-  // 共享题库只有练习权限，不参与导出（与服务端 canManageBank 一致）
-  const exportable = allBanks.filter(b => b.canEdit);
-  if (!exportable.length) { toast('还没有可导出的题库'); return; }
+  if (!allBanks.length) { toast('还没有可导出的题库'); return; }
   const fmt = await showChoiceModal({
     title: '批量导出题库',
-    message: `共 ${exportable.length} 个题库，选择导出格式（JSON 为可恢复的整包）`,
+    message: `共 ${allBanks.length} 个题库，选择导出格式（JSON 为可恢复的整包）`,
     choices: EXPORT_CHOICES
   });
   if (!fmt) return;
   downloadUrl(`/api/banks/export-all?format=${encodeURIComponent(fmt)}`);
-  toast(`已导出 ${exportable.length} 个题库（${fmt.toUpperCase()}）`);
+  toast(`已导出 ${allBanks.length} 个题库（${fmt.toUpperCase()}）`);
 }
 
 // ---------- 标签编辑弹窗 ----------
@@ -832,13 +799,11 @@ async function editBankTags(id) {
 function renderMergeList() {
   const box = $('#mergeBankList');
   if (!box) return;
-  // 共享题库只有练习权限，不作为合并来源
-  const mergeable = allBanks.filter(b => b.canEdit);
-  if (!mergeable.length) { box.innerHTML = '<p class="hint">暂无题库可合并（共享题库仅可练习）。</p>'; return; }
-  box.innerHTML = mergeable.map(b => `
+  if (!allBanks.length) { box.innerHTML = '<p class="hint">暂无题库可合并。</p>'; return; }
+  box.innerHTML = allBanks.map(b => `
     <label class="merge-item">
       <input type="checkbox" value="${b.id}" />
-      <span class="mi-name">${escapeHtml(b.name)}</span>
+      <span class="mi-name">${escapeHtml(b.name)}${b.mine ? '' : `<span class="tag cyan mini">👥 ${escapeHtml(b.ownerName || '他人')}</span>`}</span>
       <span class="mi-sub">${b.count} 题</span>
       <span class="mi-tags">${tagMiniHtml(b)}</span>
     </label>`).join('');
@@ -1065,7 +1030,6 @@ let answered = false;
 let lastResult = null;    // 最近一次判分结果（供「查看答案」/ 开关切换时复用）
 let reviewMode = false;   // 是否处于「连续练习」会话（错题复习 / 收藏练习）
 let reviewCtx = null;     // { hostTab, slotSel, listSel, refresh, doneMsg }
-let pracSession = null;   // 本轮练习会话：{ startAt, startIdx, results:{idx:'correct'|'wrong'}, details:{idx:r}, combo, maxCombo }
 
 async function startPractice() {
   if (reviewMode) endReviewSession();   // 开始正常练习前先收起错题复习会话
@@ -1089,9 +1053,6 @@ async function startPractice() {
     }
     $('#practiceSetup').classList.add('hidden');
     $('#practiceArea').classList.remove('hidden');
-    const pr = $('#practiceResult');
-    if (pr) pr.classList.add('hidden');
-    pracSession = { startAt: Date.now(), startIdx: currentIdx, results: {}, details: {}, combo: 0, maxCombo: 0 };
     renderQuestion();
   } catch (e) { toast(e.message); }
 }
@@ -1113,7 +1074,6 @@ function renderQuestion() {
 
   $('#qIndex').textContent = `${currentIdx + 1} / ${currentOrder.length}`;
   $('#qType').textContent = TYPE_LABEL[currentQ.type] || currentQ.type;
-  $('#qType').className = 'tag ' + (TYPE_CLASS[currentQ.type] || '');
   updateFavBtn();                         // 同步本题收藏星标
   $('#btnPrev').disabled = currentIdx === 0;   // 首题禁用上一题
   const prog = $('#qProgress');
@@ -1223,17 +1183,6 @@ async function submitAnswer() {
     });
     answered = true;
     lastResult = r;
-    // 记入本轮练习会话（供航行结算结果页使用）
-    if (pracSession && !reviewMode && pracSession.results[currentIdx] === undefined) {
-      pracSession.results[currentIdx] = r.correct ? 'correct' : 'wrong';
-      pracSession.details[currentIdx] = r;
-      if (r.correct) {
-        pracSession.combo += 1;
-        pracSession.maxCombo = Math.max(pracSession.maxCombo, pracSession.combo);
-      } else {
-        pracSession.combo = 0;
-      }
-    }
     // 复习模式不写主练习进度，避免污染正常刷题的指针
     if (!reviewMode) {
       await api('/api/progress/' + currentBank.id + '/next', {
@@ -1341,11 +1290,11 @@ function nextQuestion() {
       endReviewSession({ done: true });   // 完成提示由会话上下文给出
       return;
     }
-    // 完成本轮练习 → 航行结算（答题岛 UI 结果页）
+    // 完成本轮练习
     api('/api/progress/' + currentBank.id + '/next', { method: 'POST', body: JSON.stringify({ idx: 0, done: true }) });
     $('#practiceArea').classList.add('hidden');
-    $('#practiceSetup').classList.add('hidden');
-    renderPracticeResult();
+    $('#practiceSetup').classList.remove('hidden');
+    toast('🎉 本轮练习完成！');
     return;
   }
   if (!reviewMode) {
@@ -1354,154 +1303,6 @@ function nextQuestion() {
   renderQuestion();
 }
 $('#btnNext').addEventListener('click', nextQuestion);
-
-// 按后台勋章配置挑选本轮应解锁的勋章（正确率 / 连对 / 答题数等）；无配置时内置回退
-function pickResultBadge(stats) {
-  const src = (badgeConfigs && badgeConfigs.length)
-    ? badgeConfigs
-    : [
-        { icon: '🏆', name: '满星航程', type: 'accuracy', threshold: 80, enabled: true },
-        { icon: '🌊', name: '破浪者', type: 'accuracy', threshold: 60, enabled: true },
-        { icon: '🌅', name: '启程者', type: 'answered', threshold: 1, enabled: true }
-      ];
-  const ok = src.filter(b => {
-    if (!b || b.enabled === false) return false;
-    const th = Number(b.threshold) || 0;
-    switch (b.type) {
-      case 'accuracy': return stats.accuracy >= th;
-      case 'combo': return stats.maxCombo >= th;
-      case 'answered': return stats.answered >= th;
-      case 'total': return stats.total >= th;
-      default: return false;
-    }
-  });
-  // 取阈值最高的一枚（同类型时按阈值降序），让更高成就优先展示
-  ok.sort((a, b) => {
-    const w = x => (x.type === 'accuracy' ? 1000 : 0) + (Number(x.threshold) || 0);
-    return w(b) - w(a);
-  });
-  const picked = ok[0];
-  return {
-    name: picked ? picked.name : '启程者',
-    icon: picked ? (picked.icon || '🏅') : '🌅',
-    cond: picked ? (picked.cond || '') : '',
-    unlocked: !!picked
-  };
-}
-
-// ---------- 航行结算：本轮练习结果页（答题岛 UI） ----------
-function renderPracticeResult() {
-  const host = $('#practiceResult');
-  if (!host) return;
-  const s = pracSession || { startAt: Date.now(), startIdx: 0, results: {}, details: {}, maxCombo: 0 };
-  const total = currentOrder.length - s.startIdx;
-  let correct = 0, wrong = 0;
-  const wrongList = [];
-  for (let i = s.startIdx; i < currentOrder.length; i++) {
-    const v = s.results[i];
-    if (v === 'correct') correct++;
-    else if (v === 'wrong') {
-      wrong++;
-      const qid = currentOrder[i];
-      const q = currentBank.questions.find(x => x.id === qid);
-      const d = s.details[i] || {};
-      const correctStr = (Array.isArray(d.correctAnswer) ? d.correctAnswer : (d.correctAnswer == null ? [] : [d.correctAnswer]))
-        .map(k => String.fromCharCode(65 + k) + (q && q.options && q.options[k] ? '. ' + q.options[k] : '')).join('；');
-      wrongList.push({ no: i + 1, q: q ? (q.question || '') : '', answer: correctStr, exp: d.explanation || '' });
-    }
-  }
-  const skipped = Math.max(0, total - correct - wrong);
-  const accuracy = total ? Math.round(correct / total * 100) : 0;
-  const score = accuracy;
-  const elapsed = Math.max(0, Math.round((Date.now() - s.startAt) / 1000));
-  const timeStr = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
-  const badge = pickResultBadge({ accuracy, maxCombo: s.maxCombo || 0, answered: correct + wrong, total });
-  const bankName = currentBank ? currentBank.name : '';
-
-  host.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">航行结算</h1>
-        <p class="page-sub">《${escapeHtml(bankName)}》 · 本轮练习已完成 · 用时 ${timeStr}</p>
-      </div>
-      <span class="chip chip-gold">${badge.icon} 本次解锁「${escapeHtml(badge.name)}」</span>
-    </div>
-    <div class="result-layout">
-      <section class="card result-hero">
-        <div class="result-hero-head">
-          <div class="result-score-wrap">
-            <div class="result-score-label">FINAL SCORE · 本次得分</div>
-            <div class="result-score num">${score}<small>/ 100</small></div>
-            <div class="result-score-note">本轮共 ${total} 题 · 答对 ${correct} · 答错 ${wrong} · 未答 ${skipped}</div>
-          </div>
-          <div class="ring-wrap">
-            <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
-              <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1A3E63"/><stop offset="60%" stop-color="#2F68AB"/><stop offset="100%" stop-color="#D19A3E"/></linearGradient></defs>
-              <circle class="ring-bg" cx="60" cy="60" r="54"/>
-              <circle class="ring-fg" id="practiceRingFg" cx="60" cy="60" r="54"/>
-            </svg>
-            <div class="ring-center"><span class="ring-value num" id="practiceRingVal">0%</span><span class="ring-label">正确率</span></div>
-          </div>
-        </div>
-        <div class="result-meta-row">
-          <div class="meta-cell"><div class="meta-value num">${correct}/${total}</div><div class="meta-label">答对题数</div></div>
-          <div class="meta-cell"><div class="meta-value num">${s.maxCombo || 0}</div><div class="meta-label">最高连对</div></div>
-          <div class="meta-cell"><div class="meta-value num">${skipped}</div><div class="meta-label">跳过题数</div></div>
-        </div>
-      </section>
-      <div class="result-side">
-        <section class="card badge-unlock">
-          <div class="badge-glow"></div>
-          <div class="badge-medal">${badge.icon}</div>
-          <div class="badge-name">${escapeHtml(badge.name)}</div>
-          <div class="badge-desc">${escapeHtml(badge.cond || '勋章已收入你的航海日志')}</div>
-        </section>
-        <section class="card card-pad review-card">
-          <div class="section-head"><h2 class="section-title">错题回顾</h2><span class="chip">${wrong} 道</span></div>
-          <div class="review-scroll">
-            ${wrongList.length ? wrongList.slice(0, 8).map(w => `
-              <div class="review-row">
-                <span class="review-num num">${w.no}</span>
-                <div class="review-main">
-                  <div class="review-q">${escapeHtml(w.q)}</div>
-                  <div class="review-answer">正确答案：${escapeHtml(w.answer || '—')}${w.exp ? ' · ' + escapeHtml(w.exp) : ''}</div>
-                </div>
-              </div>`).join('') : '<div class="empty-state" style="padding:16px 0"><p>本次没有错题，航程完美。</p></div>'}
-          </div>
-        </section>
-      </div>
-    </div>
-    <div class="result-actions">
-      <button id="btnResultRetry" class="primary" type="button">🔄 再来一轮</button>
-      <button id="btnResultMap" class="secondary" type="button">🗺️ 回到岛屿</button>
-      <button id="btnResultWrong" class="ghost" type="button">❌ 错题集</button>
-    </div>`;
-
-  // 正确率圆环动画
-  requestAnimationFrame(() => {
-    const ring = $('#practiceRingFg');
-    if (ring) ring.style.strokeDashoffset = String(339.3 * (1 - accuracy / 100));
-    const rv = $('#practiceRingVal');
-    if (rv) rv.textContent = accuracy + '%';
-  });
-
-  const retry = $('#btnResultRetry');
-  if (retry) retry.addEventListener('click', () => {
-    api('/api/progress/' + currentBank.id + '/next', { method: 'POST', body: JSON.stringify({ idx: 0, done: false }) })
-      .catch(() => {}).finally(() => startPractice());
-  });
-  const map = $('#btnResultMap');
-  if (map) map.addEventListener('click', () => {
-    if (typeof window.__datidao !== 'undefined' && window.__datidao.showView) window.__datidao.showView('map');
-  });
-  const wrongBtn = $('#btnResultWrong');
-  if (wrongBtn) wrongBtn.addEventListener('click', () => {
-    if (typeof window.__datidao !== 'undefined' && window.__datidao.showView) window.__datidao.showView('wrong');
-  });
-
-  host.classList.remove('hidden');
-  window.scrollTo(0, 0);
-}
 
 // 上一题：回退指针并同步服务端进度（done 重置为未完成）
 function prevQuestion() {
@@ -1594,17 +1395,7 @@ document.addEventListener('keydown', e => {
 // 只有在「练习界面可见且有当前题」时才允许切题
 function practiceActive() {
   const area = $('#practiceArea');
-  const panel = $('#tab-practice');
-  return !!area && !area.classList.contains('hidden') && !!currentQ
-    && !!panel && panel.classList.contains('active');
-}
-// 考试界面是否可滑动切题（仅手机端手势用）
-function examSwipeActive() {
-  const area = $('#examArea');
-  const panel = $('#tab-exam');
-  return !!area && !area.classList.contains('hidden')
-    && !!panel && panel.classList.contains('active')
-    && typeof window.examNext === 'function';
+  return !!area && !area.classList.contains('hidden') && !!currentQ;
 }
 // 起点落在这些区域时交给它自己处理，不切题：表单控件 / 弹窗 / 显示面板 / 导航栏
 function handOffTarget(t) {
@@ -1616,20 +1407,18 @@ function handOffTarget(t) {
   if (typeof t.closest !== 'function') return false;
   if (t.closest('.modal-overlay:not(.hidden)')) return true;
   if (t.closest('.topbar, .no-swipe')) return true;
-  if (t.closest('#answerCard')) return true;   // 答题卡内上下滑动只滚动面板，不切题
   const dp = $('#dispPanel');
   if (dp && !dp.classList.contains('hidden') && dp.contains(t)) return true;
   return false;
 }
 
-// ---------- 手机端：上下滑动切题（仅练习 / 考试界面生效） ----------
+// ---------- 手机端：上下滑动切题（整页生效，空白区域同样可滑动） ----------
 (function initSwipe() {
   let sx = 0, sy = 0, st = 0, tracking = false;
-  const swipeReady = () => practiceActive() || examSwipeActive();
 
   document.addEventListener('touchstart', e => {
     tracking = false;
-    if (!swipeReady()) return;
+    if (!practiceActive()) return;
     if (e.touches.length !== 1) return;
     if (handOffTarget(e.target)) return;
     sx = e.touches[0].clientX;
@@ -1641,7 +1430,7 @@ function handOffTarget(t) {
   document.addEventListener('touchend', e => {
     if (!tracking) return;
     tracking = false;
-    if (!swipeReady()) return;
+    if (!practiceActive()) return;
     const t = e.changedTouches && e.changedTouches[0];
     if (!t) return;
     const dy = t.clientY - sy;
@@ -1649,13 +1438,8 @@ function handOffTarget(t) {
     if (Date.now() - st > 800) return;          // 慢速拖动视为滚动，不处理
     if (Math.abs(dy) < 55) return;              // 位移太小
     if (Math.abs(dx) > Math.abs(dy) * 0.7) return; // 横向手势不处理
-    if (practiceActive()) {
-      if (dy < 0) nextQuestion();               // 上滑 → 下一题
-      else prevQuestion();                      // 下滑 → 上一题
-    } else if (examSwipeActive()) {
-      if (dy < 0) window.examNext();            // 上滑 → 下一题
-      else window.examPrev();                   // 下滑 → 上一题
-    }
+    if (dy < 0) nextQuestion();                 // 上滑 → 下一题
+    else prevQuestion();                        // 下滑 → 上一题
   }, { passive: true });
 })();
 
@@ -1666,14 +1450,8 @@ function handOffTarget(t) {
   let lastAt = 0;
   const COOLDOWN = 700;
 
-  const isDesktop = () => {
-    try {
-      const d = document.documentElement.getAttribute('data-device');
-      if (d) return d === 'desktop';
-    } catch (e) {}
-    return window.innerWidth > 820
-      && (!window.matchMedia || window.matchMedia('(pointer: fine)').matches);
-  };
+  const isDesktop = () => window.innerWidth > 820
+    && (!window.matchMedia || window.matchMedia('(pointer: fine)').matches);
   const modalOpen = () => !!document.querySelector('.modal-overlay:not(.hidden)');
   // 光标落在可滚动的内部容器（代码块、编辑器列表等）且该容器还能滚时，让容器自己滚
   const innerScrollable = (el, dir) => {
@@ -1744,7 +1522,7 @@ async function loadFavs() {
           .map(x => String.fromCharCode(65 + x) + '. ' + q.options[x]).join('；');
       item.innerHTML = `
         <div class="q-meta">
-          <span class="tag ${TYPE_CLASS[q.type] || ''}">${TYPE_LABEL[q.type]}</span>
+          <span class="tag">${TYPE_LABEL[q.type]}</span>
           <span class="prog"><button data-act="unfav" data-qid="${q.id}">⭐ 取消收藏</button></span>
         </div>
         <div class="q-body">${i + 1}. ${escapeHtml(q.question)}</div>
@@ -1792,7 +1570,7 @@ $('#favBank').addEventListener('change', loadFavs);
 $('#btnFavClear').addEventListener('click', async () => {
   const bankId = $('#favBank').value;
   if (!bankId) return;
-  if (!await UIDialog.confirm({ title: '清空收藏', message: '确定清空该题库的收藏夹？', danger: true })) return;
+  if (!confirm('确定清空该题库的收藏夹？')) return;
   if (reviewMode) endReviewSession();
   try {
     await api('/api/fav/' + bankId + '/clear', { method: 'POST' });
@@ -1874,7 +1652,7 @@ async function reviewWrong() {
       const ans = q.type === 'fill' ? q.answerText
         : (Array.isArray(q.answerIndices) ? q.answerIndices : []).map(x => String.fromCharCode(65 + x) + '. ' + q.options[x]).join('；');
       item.innerHTML = `
-        <div class="q-meta"><span class="tag ${TYPE_CLASS[q.type] || ''}">${TYPE_LABEL[q.type]}</span>
+        <div class="q-meta"><span class="tag">${TYPE_LABEL[q.type]}</span>
           <span class="prog">错 ${q.wrongCount} 次</span></div>
         <div class="q-body">${i + 1}. ${escapeHtml(q.question)}</div>
         ${q.options.length && q.type !== 'fill' ? '<div class="q-options">' + q.options.map((o, x) => `<div class="opt"><span class="letter">${String.fromCharCode(65 + x)}</span><span>${escapeHtml(o)}</span></div>`).join('') + '</div>' : ''}
@@ -1890,7 +1668,7 @@ $('#btnWrongReview').addEventListener('click', reviewWrong);
 $('#btnWrongClear').addEventListener('click', async () => {
   const bankId = $('#wrongBank').value;
   if (!bankId) return;
-  if (!await UIDialog.confirm({ title: '清空错题', message: '确定清空该题库的错题集？', danger: true })) return;
+  if (!confirm('确定清空该题库的错题集？')) return;
   if (reviewMode) endReviewSession();
   try { await api('/api/wrong/' + bankId + '/clear', { method: 'POST' }); toast('已清空'); reviewWrong(); }
   catch (e) { toast(e.message); }
@@ -1901,40 +1679,38 @@ async function loadProgress() {
   try {
     const { banks } = await api('/api/banks');
     const box = $('#progressList');
-    if (!box) return;
     if (banks.length === 0) { box.innerHTML = '<p class="hint">暂无题库。</p>'; return; }
-    const rows = await Promise.all(banks.map(async b => {
+    box.innerHTML = '';
+    for (const b of banks) {
       let prog = { answered: 0, total: b.count, correctCount: 0, wrongCount: 0, done: false };
       try { prog = await api('/api/progress/' + b.id); } catch (e) {}
-      const total = prog.total || 0;
-      const pct = total ? Math.round(prog.answered / total * 100) : 0;
-      // 极低进度给 2% 最小可见宽度，避免出现「像没画进度条」的空行
-      const fill = pct > 0 && pct < 2 ? 2 : pct;
-      // 0 题却标记完成属脏数据，不显示「已完成」，避免与 0% 进度条矛盾
-      const complete = !!prog.done && prog.answered > 0 && prog.answered >= total;
-      return `<div class="bank-item progress-item">
-        <div class="pi-main">
-          <span class="name pi-name">${escapeHtml(b.name)}</span>
-          <span class="sub pi-sub">已答 ${prog.answered}/${total} · 对 ${prog.correctCount} · 错 ${prog.wrongCount}</span>
+      const pct = prog.total ? Math.round(prog.answered / prog.total * 100) : 0;
+      const div = document.createElement('div');
+      div.className = 'bank-item';
+      div.innerHTML = `
+        <div class="info">
+          <span class="name">${escapeHtml(b.name)}</span>
+          <span class="sub">已答 ${prog.answered}/${prog.total} · 对 ${prog.correctCount} · 错 ${prog.wrongCount} ${prog.done ? '· 已完成' : ''}</span>
         </div>
-        <div class="pi-track"><div class="pi-fill" style="width:${fill}%"></div></div>
-        <span class="pi-pct${complete ? ' done' : ''}">${complete ? '✓ 已完成' : pct + '%'}</span>
-      </div>`;
-    }));
-    box.innerHTML = rows.join('');
+        <div style="flex:1;max-width:200px;margin-left:16px;">
+          <div style="background:var(--border);height:8px;border-radius:999px;overflow:hidden;">
+            <div style="width:${pct}%;background:var(--primary);height:100%;"></div>
+          </div>
+        </div>`;
+      box.appendChild(div);
+    }
   } catch (e) { toast(e.message); }
 }
 
 // ---------- 用户中心：切到「用户」页时刷新 ----------
 async function loadUserTab() {
   await loadProgress();
-  loadFeedbackCount();
-  if (me && isManagerRole(me.role)) { loadUsers(); loadAdminStats(); }
+  if (me && me.role === 'admin') { loadUsers(); loadAdminStats(); }
 }
 
 // 管理员专属：系统概览统计
 async function loadAdminStats() {
-  if (!me || me.role !== 'admin' || !$('#adminStats')) return;
+  if (!me || me.role !== 'admin') return;
   try {
     const { stats } = await api('/api/admin/overview');
     const items = [
@@ -1944,7 +1720,7 @@ async function loadAdminStats() {
       ['题目', stats.questions],
       ['共享题库', stats.sharedBanks],
       ['错题记录', stats.wrongTotal],
-      ['有效舷号（邀请码）', `${stats.activeInvites || 0} / ${stats.invites || 0}`]
+      ['有效邀请码', `${stats.activeInvites || 0} / ${stats.invites || 0}`]
     ];
     $('#adminStats').innerHTML = items.map(([k, v]) =>
       `<div class="stat"><b>${v}</b><small>${k}</small></div>`).join('');
@@ -1968,14 +1744,14 @@ const NIGHT_KEY = 'quiz_night';
 const FONT_KEY = 'quiz_font';
 const THEME_KEY = 'quiz_theme';
 
-// 6 套「题岛」同源配色（id 对应 style.css 里的 body.theme-xxx；首项为默认，不挂 class）
+// 6 套「清新」同源配色（id 对应 style.css 里的 body.theme-xxx；首项为默认，不挂 class）
 const THEMES = [
-  { id: '',       name: '深海靛蓝 · 默认', c: '#1A3E63' },
-  { id: 'teal',   name: '湖水青',        c: '#0E7C8B' },
-  { id: 'plum',   name: '紫棠',          c: '#7A3E8F' },
-  { id: 'rose',   name: '绯樱',          c: '#B3455F' },
-  { id: 'amber',  name: '沙金琥珀',      c: '#A9702A' },
-  { id: 'green',  name: '松林绿',        c: '#2E7D5B' },
+  { id: '',       name: '湖水青 · 默认', c: '#0e7c8b' },
+  { id: 'mint',   name: '薄荷绿',        c: '#17845c' },
+  { id: 'amber',  name: '暖杏橙',        c: '#ab5a1c' },
+  { id: 'sky',    name: '雾霭蓝',        c: '#2b6a96' },
+  { id: 'lilac',  name: '藕荷紫',        c: '#74549e' },
+  { id: 'slate',  name: '墨竹灰',        c: '#456053' },
 ];
 const THEME_IDS = THEMES.map(t => t.id);
 

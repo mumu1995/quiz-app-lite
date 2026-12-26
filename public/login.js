@@ -4,7 +4,7 @@ const $ = sel => document.querySelector(sel);
 const $$ = sel => Array.prototype.slice.call(document.querySelectorAll(sel));
 
 let mode = 'login';                 // login | register
-let needCode = false;               // 注册是否需要舷号（邀请码）
+let needCode = false;               // 注册是否需要邀请码
 let allowRegister = true;           // 是否开放自助注册
 
 async function api(path, opts) {
@@ -30,7 +30,7 @@ async function applyBrand() {
       if (icon) icon.href = b.logo;
     }
     if (b.siteName) $('#brandName').textContent = b.siteName;
-    document.title = '登录 · ' + (b.siteName || '答题岛');
+    document.title = '登录 · ' + (b.siteName || '刷题小程序');
     return b;
   } catch (e) { return null; }
 }
@@ -113,7 +113,7 @@ async function submitAuth() {
   if (password.length < 6) { msg('密码至少 6 位', { field: 'password', shakeCard: true }); return; }
   if (mode === 'register') {
     if (password !== confirm) { msg('两次输入的密码不一致', { field: 'confirm', shakeCard: true }); return; }
-    if (needCode && !code) { msg('请输入舷号（邀请码）', { field: 'code', shakeCard: true }); return; }
+    if (needCode && !code) { msg('请输入邀请码', { field: 'code', shakeCard: true }); return; }
   }
   $('#btnAuth').disabled = true;
   $('#btnAuth').textContent = '请稍候…';

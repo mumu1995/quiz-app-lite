@@ -11,11 +11,11 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { Worker } = require('worker_threads');
-const questionImport = require('./question-import');
 
 // 文档识别规则与线上 Pro 版（question-import.js）保持一致；
 // xlsx / mammoth 为可选解析库，缺失时仅影响 Excel/Word，不影响 JSON/CSV/TSV/TXT/MD。
+const { Worker } = require('worker_threads');
+const questionImport = require('./question-import');
 const MB = 1024 * 1024;
 const MAX_UPLOAD_BODY_BYTES = 96 * MB;
 const MAX_EXTRACTED_TEXT = 2 * MB;
@@ -54,7 +54,6 @@ const EMPTY_DB = () => ({
   version: 2,
   users: [], sessions: [], banks: [], inviteCodes: [],
   progress: {}, wrong: {}, favorites: {},
-  feedback: [],   // 用户意见建议 / BUG 反馈（超管后台查看处理）
   settings: defaultSettings(),
   meta: { legacyPending: false, legacyClaimedBy: null },
   backupInfo: { createdAt: '' }
@@ -102,7 +101,6 @@ function loadDB(parsedIn) {
       // 系统设置与邀请码
       db.settings = Object.assign(defaultSettings(), parsed.settings || {});
       db.inviteCodes = Array.isArray(parsed.inviteCodes) ? parsed.inviteCodes : [];
-      db.feedback = Array.isArray(parsed.feedback) ? parsed.feedback : [];
 
       // 题库补齐归属字段；历史题库默认共享，保证原数据仍可练习
       db.banks.forEach(b => {
@@ -118,25 +116,11 @@ function loadDB(parsedIn) {
     db.settings = defaultSettings();
     db.inviteCodes = [];
   }
-  // 角色体系迁移（一次性，幂等）：admin→超级管理员(superadmin)、user→船员(crew)；
-  // 邀请码 admin→舰长(captain)、user→船员(crew)；用户补 sponsor（邀请人=舰长/超管 id）
-  db.users.forEach(u => {
-    if (u.role === 'admin') u.role = 'superadmin';
-    else if (!u.role || u.role === 'user') u.role = 'crew';
-    if (u.sponsor === undefined) {
-      const inv = db.inviteCodes.find(c => c.code === u.registeredBy);
-      u.sponsor = (inv && inv.owner) ? inv.owner : null;
-    }
-  });
-  db.inviteCodes.forEach(c => {
-    if (c.role === 'admin') c.role = 'captain';
-    else if (!c.role || c.role === 'user') c.role = 'crew';
-  });
   // 环境变量里的固定邀请码：始终保证有一条可用的内置码
   if (REGISTER_CODE && !db.inviteCodes.some(c => c.code === REGISTER_CODE)) {
     db.inviteCodes.push({
-      code: REGISTER_CODE, role: 'crew', note: '环境变量预设', builtin: true,
-      createdBy: 'env', owner: null, createdAt: new Date().toISOString(),
+      code: REGISTER_CODE, role: 'user', note: '环境变量预设', builtin: true,
+      createdBy: 'env', createdAt: new Date().toISOString(),
       maxUses: 0, uses: 0, usedBy: [], revoked: false, expiresAt: ''
     });
   }
@@ -157,64 +141,9 @@ function defaultSettings() {
     maxQuestionsPerBank: 0,     // 单个题库题目上限（0 = 不限）
     siteName: SITE_NAME,        // 自定义网站名称（留空则显示「刷题小程序」）
     logo: '',                   // 自定义 Logo：图片 URL 或 data URL
-    badges: defaultBadges(),    // 成就勋章配置（仅超管可管理，全站生效）
-    announcements: [],          // 全站公告（仅超管可管理，首页展示）
     updatedAt: '',
     updatedBy: ''
   };
-}
-
-// 默认成就勋章：type 决定判定口径，threshold 为阈值；enabled=false 不参与判定
-function defaultBadges() {
-  return [
-    { id: 'full', icon: '🏆', name: '满星航程', cond: '单次正确率 ≥ 80%', type: 'accuracy', threshold: 80, enabled: true },
-    { id: 'wave', icon: '🌊', name: '破浪者',   cond: '单次正确率 ≥ 60%', type: 'accuracy', threshold: 60, enabled: true },
-    { id: 'start', icon: '🌅', name: '启程者',   cond: '完成一次练习',     type: 'answered',  threshold: 1,  enabled: true },
-    { id: 'combo', icon: '🔥', name: '连击手',   cond: '单次最高连对 ≥ 5', type: 'combo',     threshold: 5,  enabled: false },
-    { id: 'hundred', icon: '💯', name: '百题斩', cond: '累计作答 100 题',   type: 'answered',  threshold: 100, enabled: true }
-  ];
-}
-const BADGE_TYPES = ['accuracy', 'combo', 'answered', 'banks', 'streak', 'perfect'];
-function normalizeBadges(v) {
-  if (!Array.isArray(v)) return defaultBadges();
-  const out = [];
-  v.slice(0, 30).forEach(b => {
-    if (!b || typeof b !== 'object') return;
-    const name = String(b.name || '').trim().slice(0, 16);
-    if (!name) return;
-    const type = BADGE_TYPES.includes(b.type) ? b.type : 'accuracy';
-    let th = parseInt(b.threshold, 10);
-    if (isNaN(th)) th = type === 'perfect' ? 1 : 80;
-    th = type === 'accuracy' ? Math.max(1, Math.min(100, th)) : Math.max(1, Math.min(100000, th));
-    out.push({
-      id: String(b.id || ('b' + out.length + '_' + Date.now().toString(36))).slice(0, 40),
-      icon: String(b.icon || '🏅').slice(0, 8),
-      name,
-      cond: String(b.cond || '').trim().slice(0, 40),
-      type, threshold: th, enabled: b.enabled !== false
-    });
-  });
-  return out;
-}
-// 全站公告：多条、可置顶、可启停；置顶公告在首页字号更大且醒目
-function normalizeAnnouncements(v) {
-  if (!Array.isArray(v)) return [];
-  const out = [];
-  v.slice(0, 20).forEach(a => {
-    if (!a || typeof a !== 'object') return;
-    const text = String(a.text || a.content || '').trim().slice(0, 200);
-    if (!text) return;
-    out.push({
-      id: String(a.id || ('a' + out.length + '_' + Date.now().toString(36))).slice(0, 40),
-      text,
-      pinned: !!a.pinned,
-      enabled: a.enabled !== false,
-      createdAt: a.createdAt || new Date().toISOString()
-    });
-  });
-  // 置顶的排在前面，其余保持录入顺序
-  out.sort((x, y) => (y.pinned ? 1 : 0) - (x.pinned ? 1 : 0));
-  return out;
 }
 // 业务异常：field 用于前端定位到具体输入框并高亮
 class ApiError extends Error {
@@ -238,10 +167,10 @@ function findInvite(code) {
   return db.inviteCodes.find(x => x.code === c) || null;
 }
 function inviteInvalidReason(inv) {
-  if (!inv) return '舷号（邀请码）不正确，请核对后重试';
-  if (inv.revoked) return '该舷号（邀请码）已被管理员停用';
-  if (inv.expiresAt && Date.now() > new Date(inv.expiresAt).getTime()) return '该舷号（邀请码）已过期，请向管理员索取新的舷号（邀请码）';
-  if (inv.maxUses > 0 && (inv.uses || 0) >= inv.maxUses) return '该舷号（邀请码）使用次数已用完';
+  if (!inv) return '邀请码不正确，请核对后重试';
+  if (inv.revoked) return '该邀请码已被管理员停用';
+  if (inv.expiresAt && Date.now() > new Date(inv.expiresAt).getTime()) return '该邀请码已过期，请向管理员索取新的邀请码';
+  if (inv.maxUses > 0 && (inv.uses || 0) >= inv.maxUses) return '该邀请码使用次数已用完';
   return '';
 }
 
@@ -268,7 +197,7 @@ function ensureInitAdmin() {
     id: uid('u'),
     username: INIT_ADMIN_USER,
     displayName: INIT_ADMIN_USER,
-    role: 'superadmin',
+    role: 'admin',
     createdAt: new Date().toISOString(),
     salt,
     hash: hashPassword(INIT_ADMIN_PASS, salt)
@@ -315,35 +244,8 @@ function findUser(username) {
   return db.users.find(u => String(u.username).toLowerCase() === name) || null;
 }
 function findUserById(id) { return db.users.find(u => u.id === id) || null; }
-// ---------- 三角色体系：超级管理员(superadmin) / 舰长(captain) / 船员(crew) ----------
-function roleOf(u) {
-  const r = (u && u.role) || 'crew';
-  return r === 'admin' ? 'superadmin' : r;   // 兼容未迁移的旧值
-}
-function isSuper(u) { return roleOf(u) === 'superadmin'; }
-function isCaptain(u) { return roleOf(u) === 'captain'; }
-function isCrew(u) { return roleOf(u) === 'crew'; }
-function canAdmin(u) { return isSuper(u) || isCaptain(u); }
-// 舰长只能管理由他邀请码注册的船员
-function canManageUser(actor, target) {
-  if (!actor || !target) return false;
-  if (isSuper(actor)) return true;
-  if (isCaptain(actor)) return target.sponsor === actor.id && isCrew(target);
-  return false;
-}
-// 共享题库可见性：超管共享→全员；船员共享→全员；舰长共享→仅其邀请的船员（+超管）
-function sharedBankVisible(bank, user) {
-  const owner = db.users.find(x => x.id === bank.owner);
-  if (!owner) return true;
-  if (isCaptain(owner)) return isSuper(user) || user.sponsor === owner.id;
-  return true;
-}
 function publicUser(u) {
-  return {
-    id: u.id, username: u.username, displayName: u.displayName || u.username,
-    role: roleOf(u), sponsor: u.sponsor || null, registeredBy: u.registeredBy || '',
-    sharedTags: normalizeTags(u.sharedTags)
-  };
+  return { id: u.id, username: u.username, displayName: u.displayName || u.username, role: u.role || 'user' };
 }
 function parseCookies(header) {
   const out = {};
@@ -530,18 +432,18 @@ function serializeBanks(banks, format) {
   return banks.map(b => `# ${b.name || '题库'}\n\n${bankToTxt(b, 0)}`).join('\n');
 }
 
-// 题库可见性：自己的 / 超管可见全部 / 共享的（舰长共享仅其船员可见）
+// 题库可见性：自己的 / 共享的 / 管理员可见全部
 function visibleBanks(user) {
-  return db.banks.filter(b => b.owner === user.id || isSuper(user) || (b.shared && sharedBankVisible(b, user)));
+  return db.banks.filter(b => b.owner === user.id || b.shared || user.role === 'admin');
 }
 function accessibleBank(user, id) {
   const b = db.banks.find(x => x.id === id);
   if (!b) return null;
-  if (b.owner === user.id || isSuper(user) || (b.shared && sharedBankVisible(b, user))) return b;
+  if (b.owner === user.id || b.shared || user.role === 'admin') return b;
   return null;
 }
 function canManageBank(user, bank) {
-  return !!user && (bank.owner === user.id || isSuper(user));
+  return !!user && (bank.owner === user.id || user.role === 'admin');
 }
 // 历史数据认领：首位登录者接管 _legacy 下的进度/错题/收藏与题库归属
 function claimLegacy(user) {
@@ -682,7 +584,6 @@ function parseXLSXAsync(buf) {
         return finish(new Error('Excel 解析失败，请检查文件是否损坏'));
       }
       if (Array.isArray(msg.sheets)) return finish(null, msg.sheets);
-      // 兼容旧 worker 返回值（仅第一个工作表）。
       finish(null, [{ name: 'Sheet1', rows: msg.rows || [] }]);
     });
     worker.once('error', () => finish(new Error('Excel 解析失败，请检查文件是否损坏')));
@@ -901,16 +802,13 @@ function handleApi(req, res, url) {
         if (pw !== String(confirm == null ? pw : confirm)) throw new ApiError('两次输入的密码不一致', 'confirm');
         if (findUser(name)) throw new ApiError('该用户名已被注册，换一个试试', 'username', '如果这是你的账号，请直接登录。');
 
-        // 舷号（邀请码）：强制模式下必填；只要填了就解析并继承角色 / 共享标签
+        // 邀请码校验（管理员可在后台开关该功能）
         let invite = null;
-        const codeRaw = String(code || '').trim();
-        if (db.settings.registerCodeRequired && !codeRaw) {
-          throw new ApiError('请输入舷号（邀请码）', 'code');
-        }
-        if (codeRaw) {
-          invite = findInvite(codeRaw);
+        if (db.settings.registerCodeRequired) {
+          if (!String(code || '').trim()) throw new ApiError('请输入邀请码', 'code');
+          invite = findInvite(code);
           const bad = inviteInvalidReason(invite);
-          if (bad) throw new ApiError(bad, 'code', '舷号（邀请码）由管理员在管理后台生成。');
+          if (bad) throw new ApiError(bad, 'code', '邀请码由管理员在管理后台生成。');
         }
 
         const salt = crypto.randomBytes(16).toString('hex');
@@ -919,13 +817,11 @@ function handleApi(req, res, url) {
           id: uid('u'),
           username: name,
           displayName: name,
-          role: isFirst ? 'superadmin' : (invite && invite.role === 'captain' ? 'captain' : 'crew'),
+          role: isFirst ? 'admin' : (invite && invite.role === 'admin' ? 'admin' : 'user'),
           createdAt: new Date().toISOString(),
           salt,
           hash: hashPassword(pw, salt),
-          registeredBy: invite ? invite.code : '',
-          sponsor: invite ? (invite.owner || null) : null,
-          sharedTags: invite ? normalizeTags(invite.tags) : []
+          registeredBy: invite ? invite.code : ''
         };
         db.users.push(nu);
         if (invite) {
@@ -999,17 +895,15 @@ function handleApi(req, res, url) {
     }
   }
 
-  // GET /api/users 用户列表（超管=全部；舰长=仅自己邀请码注册的船员）
+  // GET /api/users 用户列表（管理员）
   if (method === 'GET' && parts[1] === 'users' && parts.length === 2) {
     if (!user) return sendJSON(res, 401, { ok: false, error: '未登录', needAuth: true });
-    if (!canAdmin(user)) return sendJSON(res, 403, { ok: false, error: '仅管理员可查看' });
+    if (user.role !== 'admin') return sendJSON(res, 403, { ok: false, error: '仅管理员可查看' });
     const bankCount = {};
     db.banks.forEach(b => { bankCount[b.owner] = (bankCount[b.owner] || 0) + 1; });
-    const list = isSuper(user) ? db.users : db.users.filter(u => u.sponsor === user.id);
     return sendJSON(res, 200, {
       ok: true,
-      scope: isSuper(user) ? 'all' : 'crew',
-      users: list.map(u => ({
+      users: db.users.map(u => ({
         ...publicUser(u), createdAt: u.createdAt,
         bankCount: bankCount[u.id] || 0,
         activeSessions: db.sessions.filter(s => s.userId === u.id).length
@@ -1017,24 +911,21 @@ function handleApi(req, res, url) {
     });
   }
 
-  // PATCH /api/users/:id 管理：改角色（仅超管）/ 重置密码 / 改昵称（超管全部；舰长仅自己船员）
+  // PATCH /api/users/:id 管理员：改角色 / 重置密码 / 改昵称
   if (method === 'PATCH' && parts[1] === 'users' && parts[2]) {
     if (!user) return sendJSON(res, 401, { ok: false, error: '未登录', needAuth: true });
-    if (!canAdmin(user)) return sendJSON(res, 403, { ok: false, error: '仅管理员可操作' });
+    if (user.role !== 'admin') return sendJSON(res, 403, { ok: false, error: '仅管理员可操作' });
     return readBody(req).then(body => {
       const target = findUserById(parts[2]);
       if (!target) return sendJSON(res, 404, { ok: false, error: '用户不存在' });
-      if (!canManageUser(user, target)) return sendJSON(res, 403, { ok: false, error: '舰长只能管理由自己邀请码注册的船员' });
       const { role, password, displayName } = JSON.parse(body);
       if (role !== undefined) {
-        if (!isSuper(user)) throw new Error('只有超级管理员可以调整用户角色');
-        const normRole = role === 'admin' ? 'superadmin' : (role === 'user' ? 'crew' : role);  // 兼容旧角色值
-        if (normRole !== 'superadmin' && normRole !== 'captain' && normRole !== 'crew') throw new Error('角色值非法');
-        if (roleOf(target) === 'superadmin' && normRole !== 'superadmin') {
-          if (target.id === user.id) throw new Error('不能取消自己的超级管理员身份');
-          if (db.users.filter(u => isSuper(u)).length <= 1) throw new Error('至少需要保留一名超级管理员');
+        if (role !== 'admin' && role !== 'user') throw new Error('角色值非法');
+        if (target.role === 'admin' && role === 'user') {
+          if (target.id === user.id) throw new Error('不能取消自己的管理员身份');
+          if (db.users.filter(u => u.role === 'admin').length <= 1) throw new Error('至少需要保留一名管理员');
         }
-        target.role = normRole;
+        target.role = role;
       }
       if (displayName !== undefined) target.displayName = String(displayName).trim().slice(0, 20) || target.username;
       let pwdChanged = false;
@@ -1051,16 +942,15 @@ function handleApi(req, res, url) {
     }).catch(e => sendJSON(res, 400, { ok: false, error: e.message }));
   }
 
-  // DELETE /api/users/:id 管理：删除账号（超管全部；舰长仅自己船员）
+  // DELETE /api/users/:id 管理员：删除账号（连带清理其会话、数据与私有题库）
   if (method === 'DELETE' && parts[1] === 'users' && parts[2]) {
     if (!user) return sendJSON(res, 401, { ok: false, error: '未登录', needAuth: true });
-    if (!canAdmin(user)) return sendJSON(res, 403, { ok: false, error: '仅管理员可操作' });
+    if (user.role !== 'admin') return sendJSON(res, 403, { ok: false, error: '仅管理员可操作' });
     const target = findUserById(parts[2]);
     if (!target) return sendJSON(res, 404, { ok: false, error: '用户不存在' });
-    if (!canManageUser(user, target)) return sendJSON(res, 403, { ok: false, error: '舰长只能管理由自己邀请码注册的船员' });
-    if (target.id === user.id) return sendJSON(res, 400, { ok: false, error: '不能删除当前登录的账号' });
-    if (isSuper(target) && db.users.filter(u => isSuper(u)).length <= 1) {
-      return sendJSON(res, 400, { ok: false, error: '至少需要保留一名超级管理员' });
+    if (target.id === user.id) return sendJSON(res, 400, { ok: false, error: '不能删除当前登录的管理员' });
+    if (target.role === 'admin' && db.users.filter(u => u.role === 'admin').length <= 1) {
+      return sendJSON(res, 400, { ok: false, error: '至少需要保留一名管理员' });
     }
     let banksRemoved = 0;
     db.banks.filter(b => b.owner === target.id).forEach(b => {
@@ -1087,68 +977,22 @@ function handleApi(req, res, url) {
     });
   }
 
-  // GET /api/badges 公开读取已启用的成就勋章配置（结算页 / 成就墙使用）
-  if (method === 'GET' && parts[1] === 'badges' && parts.length === 2) {
-    const list = (db.settings.badges || defaultBadges()).filter(b => b && b.enabled !== false);
-    return sendJSON(res, 200, { ok: true, badges: list });
-  }
-
-  // GET /api/announcements 公开读取已启用的全站公告（首页展示，置顶在前）
-  if (method === 'GET' && parts[1] === 'announcements' && parts.length === 2) {
-    const list = (db.settings.announcements || []).filter(a => a && a.enabled !== false);
-    return sendJSON(res, 200, { ok: true, announcements: list });
-  }
-
   // 其余业务接口均要求登录（免登录模式除外）
   if (!user) return sendJSON(res, 401, { ok: false, error: '请先登录', needAuth: true });
 
-  // ---------- 用户反馈 ----------
-  // POST /api/feedback 提交意见建议 / BUG 反馈
-  if (method === 'POST' && parts[1] === 'feedback' && parts.length === 2) {
-    return readBody(req).then(body => {
-      const p = JSON.parse(body);
-      const type = p.type === 'bug' ? 'bug' : 'suggest';
-      const text = String(p.text || p.content || '').trim().slice(0, 500);
-      if (!text) throw new ApiError('请填写反馈内容', 'content');
-      const item = {
-        id: 'f' + Date.now().toString(36) + Math.floor(Math.random() * 10000).toString(36),
-        userId: user.id,
-        username: user.username,
-        displayName: user.displayName || user.username || '',
-        type,
-        text,
-        createdAt: new Date().toISOString(),
-        read: false,
-        reply: ''
-      };
-      db.feedback.unshift(item);
-      // 限制最多保存 500 条，避免无限增长
-      if (db.feedback.length > 500) db.feedback.length = 500;
-      saveDB();
-      return sendJSON(res, 200, { ok: true, feedback: item });
-    }).catch(e => failJSON(res, 400, e));
-  }
-
-  // GET /api/feedback/mine 查看自己提交的反馈
-  if (method === 'GET' && parts[1] === 'feedback' && parts[2] === 'mine' && parts.length === 3) {
-    const list = db.feedback.filter(f => f.userId === user.id);
-    return sendJSON(res, 200, { ok: true, feedback: list });
-  }
-
   // ---------- 管理员后台 ----------
-  const isAdmin = () => isSuper(user);                 // 系统设置 / 备份等：仅超级管理员
-  const canAdminGate = () => canAdmin(user);           // 用户 / 邀请码管理：超管 + 舰长
+  const isAdmin = () => user.role === 'admin';
   const adminGuard = () => sendJSON(res, 403, { ok: false, error: '仅管理员可操作' });
 
   // GET /api/admin/overview 概览统计
   if (method === 'GET' && parts[1] === 'admin' && parts[2] === 'overview') {
-    if (!canAdminGate()) return adminGuard();
+    if (!isAdmin()) return adminGuard();
     const questionCount = db.banks.reduce((n, b) => n + (b.questions ? b.questions.length : 0), 0);
     return sendJSON(res, 200, {
       ok: true,
       stats: {
         users: db.users.length,
-        admins: db.users.filter(u => canAdmin(u)).length,
+        admins: db.users.filter(u => u.role === 'admin').length,
         banks: db.banks.length,
         questions: questionCount,
         sharedBanks: db.banks.filter(b => b.shared).length,
@@ -1161,45 +1005,6 @@ function handleApi(req, res, url) {
       settings: db.settings,
       version: db.version || 1
     });
-  }
-
-  // GET /api/admin/feedback 查看全部用户反馈（仅超管）
-  if (method === 'GET' && parts[1] === 'admin' && parts[2] === 'feedback' && parts.length === 3) {
-    if (!isAdmin()) return adminGuard();
-    const unread = db.feedback.filter(f => !f.read).length;
-    return sendJSON(res, 200, { ok: true, feedback: db.feedback, unread });
-  }
-
-  // PATCH /api/admin/feedback/:id 标记已读 / 回复（仅超管）
-  if (method === 'PATCH' && parts[1] === 'admin' && parts[2] === 'feedback' && parts[3] && parts.length === 4) {
-    if (!isAdmin()) return adminGuard();
-    return readBody(req).then(body => {
-      const p = JSON.parse(body);
-      const item = db.feedback.filter(f => f.id === parts[3])[0];
-      if (!item) throw new ApiError('反馈不存在', 'id');
-      if (p.read !== undefined) item.read = !!p.read;
-      if (p.reply !== undefined) item.reply = String(p.reply || '').trim().slice(0, 300);
-      saveDB();
-      return sendJSON(res, 200, { ok: true, feedback: item });
-    }).catch(e => failJSON(res, 400, e));
-  }
-
-  // POST /api/admin/feedback/read-all 全部标记已读（仅超管）
-  if (method === 'POST' && parts[1] === 'admin' && parts[2] === 'feedback' && parts[3] === 'read-all' && parts.length === 4) {
-    if (!isAdmin()) return adminGuard();
-    db.feedback.forEach(f => { f.read = true; });
-    saveDB();
-    return sendJSON(res, 200, { ok: true });
-  }
-
-  // DELETE /api/admin/feedback/:id 删除反馈（仅超管）
-  if (method === 'DELETE' && parts[1] === 'admin' && parts[2] === 'feedback' && parts[3] && parts.length === 4) {
-    if (!isAdmin()) return adminGuard();
-    const i = db.feedback.findIndex(f => f.id === parts[3]);
-    if (i < 0) return sendJSON(res, 404, { ok: false, error: '反馈不存在' });
-    db.feedback.splice(i, 1);
-    saveDB();
-    return sendJSON(res, 200, { ok: true });
   }
 
   // PUT /api/admin/settings 保存系统设置
@@ -1216,9 +1021,7 @@ function handleApi(req, res, url) {
         s.uploadLimit = isNaN(n) || n < 0 ? 0 : Math.min(n, 500);
       }
       // 品牌：网站名称与 Logo
-    if (p.badges !== undefined) s.badges = normalizeBadges(p.badges);
-    if (p.announcements !== undefined) s.announcements = normalizeAnnouncements(p.announcements);
-    if (p.siteName !== undefined) s.siteName = String(p.siteName || '').trim().slice(0, 30);
+      if (p.siteName !== undefined) s.siteName = String(p.siteName || '').trim().slice(0, 30);
       if (p.logo !== undefined) {
         const logo = String(p.logo || '').trim();
         // 仅允许 http(s) 图片链接或 data:image 内联图片，避免 javascript: 等伪协议
@@ -1236,26 +1039,24 @@ function handleApi(req, res, url) {
   }
 
 
-  // GET /api/admin/invites 邀请码列表（超管=全部；舰长=仅自己创建的）
+  // GET /api/admin/invites 邀请码列表
   if (method === 'GET' && parts[1] === 'admin' && parts[2] === 'invites') {
-    if (!canAdminGate()) return adminGuard();
-    const list = isSuper(user) ? db.inviteCodes : db.inviteCodes.filter(c => c.owner === user.id);
+    if (!isAdmin()) return adminGuard();
     return sendJSON(res, 200, {
       ok: true,
-      invites: list.map(c => ({
-        code: c.code, role: c.role || 'crew', note: c.note || '',
-        createdAt: c.createdAt, createdBy: c.createdBy || '', owner: c.owner || null,
+      invites: db.inviteCodes.map(c => ({
+        code: c.code, role: c.role || 'user', note: c.note || '',
+        createdAt: c.createdAt, createdBy: c.createdBy || '',
         maxUses: c.maxUses || 0, uses: c.uses || 0,
         usedBy: c.usedBy || [], lastUsedAt: c.lastUsedAt || '',
-        tags: normalizeTags(c.tags),
         expiresAt: c.expiresAt || '', revoked: !!c.revoked, builtin: !!c.builtin
       }))
     });
   }
 
-  // POST /api/admin/invites 创建邀请码（超管可发舰长/船员码；舰长只能发船员码）
+  // POST /api/admin/invites 创建邀请码
   if (method === 'POST' && parts[1] === 'admin' && parts[2] === 'invites') {
-    if (!canAdminGate()) return adminGuard();
+    if (!isAdmin()) return adminGuard();
     return readBody(req).then(body => {
       const p = JSON.parse(body || '{}');
       const count = Math.max(1, Math.min(parseInt(p.count, 10) || 1, 50));
@@ -1263,11 +1064,8 @@ function handleApi(req, res, url) {
       // days>0：N 天后过期；days<0：立即过期；0：长期有效
       const daysRaw = parseInt(p.days, 10);
       const days = isNaN(daysRaw) ? 0 : Math.max(-365, Math.min(daysRaw, 3650));
-      // 角色：super 可发 captain/crew；captain 仅可发 crew（且其注册者 sponsor=该舰长）
-      const role = isSuper(user) && (p.role === 'captain' || p.role === 'admin') ? 'captain' : 'crew';
+      const role = p.role === 'admin' ? 'admin' : 'user';
       const note = String(p.note || '').slice(0, 40);
-      // 舷号共享标签：注册后写入新用户 sharedTags，使其可见并使用这些分类
-      const inviteTags = normalizeTags(p.tags);
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       const now = new Date();
       const out = [];
@@ -1282,9 +1080,8 @@ function handleApi(req, res, url) {
         const inv = {
           code, role, note,
           createdBy: user.username,
-          owner: user.id,
           createdAt: now.toISOString(),
-          maxUses, uses: 0, usedBy: [], tags: inviteTags,
+          maxUses, uses: 0, usedBy: [],
           // days>0：N 天后过期；days<0：立即过期（昨天）；days=0：长期有效
           expiresAt: days > 0 ? new Date(now.getTime() + days * 86400000).toISOString()
             : days < 0 ? new Date(now.getTime() - 86400000).toISOString() : '',
@@ -1299,13 +1096,12 @@ function handleApi(req, res, url) {
     }).catch(e => sendJSON(res, 400, { ok: false, error: e.message }));
   }
 
-  // PATCH /api/admin/invites/:code 停用 / 启用（舰长仅自己创建的码）
+  // PATCH /api/admin/invites/:code 停用 / 启用
   if (method === 'PATCH' && parts[1] === 'admin' && parts[2] === 'invites' && parts[3]) {
-    if (!canAdminGate()) return adminGuard();
+    if (!isAdmin()) return adminGuard();
     return readBody(req).then(body => {
       const inv = findInvite(parts[3]);
-      if (!inv) return sendJSON(res, 404, { ok: false, error: '舷号（邀请码）不存在' });
-      if (!isSuper(user) && inv.owner !== user.id) return sendJSON(res, 403, { ok: false, error: '只能管理自己创建的舷号（邀请码）' });
+      if (!inv) return sendJSON(res, 404, { ok: false, error: '邀请码不存在' });
       const { revoked } = JSON.parse(body || '{}');
       if (revoked !== undefined) inv.revoked = !!revoked;
       saveDB();
@@ -1313,12 +1109,11 @@ function handleApi(req, res, url) {
     }).catch(e => sendJSON(res, 400, { ok: false, error: e.message }));
   }
 
-  // DELETE /api/admin/invites/:code 删除邀请码（舰长仅自己创建的码）
+  // DELETE /api/admin/invites/:code 删除邀请码
   if (method === 'DELETE' && parts[1] === 'admin' && parts[2] === 'invites' && parts[3]) {
-    if (!canAdminGate()) return adminGuard();
+    if (!isAdmin()) return adminGuard();
     const inv = findInvite(parts[3]);
-    if (!inv) return sendJSON(res, 404, { ok: false, error: '舷号（邀请码）不存在' });
-    if (!isSuper(user) && inv.owner !== user.id) return sendJSON(res, 403, { ok: false, error: '只能管理自己创建的舷号（邀请码）' });
+    if (!inv) return sendJSON(res, 404, { ok: false, error: '邀请码不存在' });
     db.inviteCodes.splice(db.inviteCodes.indexOf(inv), 1);
     saveDB();
     return sendJSON(res, 200, { ok: true });
@@ -1368,8 +1163,7 @@ function handleApi(req, res, url) {
           if (!u || !u.username || findUser(u.username) || !u.salt || !u.hash) return;
           db.users.push({
             id: uid('u'), username: u.username, displayName: u.displayName || u.username,
-            role: (u.role === 'admin' || u.role === 'superadmin') ? 'superadmin' : (u.role === 'captain' ? 'captain' : 'crew'),
-            sponsor: u.sponsor || null,
+            role: u.role === 'admin' ? 'admin' : 'user',
             createdAt: u.createdAt || new Date().toISOString(), salt: u.salt, hash: u.hash
           });
           addedUsers++;
@@ -1396,51 +1190,6 @@ function handleApi(req, res, url) {
     }).catch(e => sendJSON(res, 400, { ok: false, error: e.message }));
   }
 
-  // GET /api/preview/random 首页随机真题预览（不返回答案，避免剧透）
-  if (method === 'GET' && parts[1] === 'preview' && parts[2] === 'random') {
-    const all = visibleBanks(user);
-    const withQ = all.filter(b => b.questions && b.questions.length);
-    const totalQ = all.reduce((n, b) => n + (b.questions ? b.questions.length : 0), 0);
-    if (!withQ.length) return sendJSON(res, 200, { ok: true, question: null, totalQ: 0, bankCount: all.length });
-    const bank = withQ[Math.floor(Math.random() * withQ.length)];
-    const qi = Math.floor(Math.random() * bank.questions.length);
-    const q = bank.questions[qi];
-    return sendJSON(res, 200, {
-      ok: true,
-      question: { id: q.id, type: q.type, question: q.question, options: q.options || [] },
-      bankId: bank.id, bankName: bank.name, qIndex: qi,
-      totalInBank: bank.questions.length, totalQ, bankCount: all.length
-    });
-  }
-
-  // GET /api/search?q= 题库试题搜索（题干/选项/答案，返回前 50 条命中）
-  if (method === 'GET' && parts[1] === 'search') {
-    const kw = (url.searchParams.get('q') || '').trim().toLowerCase();
-    const all = visibleBanks(user);
-    const totalQ = all.reduce((n, b) => n + (b.questions ? b.questions.length : 0), 0);
-    if (!kw) return sendJSON(res, 200, { ok: true, total: 0, totalQ, bankCount: all.length, matches: [] });
-    const matches = [];
-    for (const b of all) {
-      for (let i = 0; i < (b.questions || []).length; i++) {
-        const q = b.questions[i];
-        let hay = (q.question || '') + ' ' + (q.options || []).join(' ') + ' ' + (q.answerText || '');
-        if (Array.isArray(q.answerIndices)) {
-          hay += ' ' + q.answerIndices.map(x => 'ABCD'[x] + ' ' + ((q.options || [])[x] || '')).join(' ');
-        }
-        if (hay.toLowerCase().indexOf(kw) >= 0) {
-          matches.push({
-            bankId: b.id, bankName: b.name, qIndex: i, qid: q.id,
-            type: q.type, question: q.question || '',
-            options: (q.options || []).slice(0, 4)
-          });
-          if (matches.length >= 50) break;
-        }
-      }
-      if (matches.length >= 50) break;
-    }
-    return sendJSON(res, 200, { ok: true, total: matches.length, totalQ, bankCount: all.length, matches });
-  }
-
   // GET /api/banks 题库列表：自己的 + 所有共享的（管理员可见全部）
   if (method === 'GET' && parts[1] === 'banks' && parts.length === 2) {
     const list = visibleBanks(user).map(b => ({
@@ -1461,7 +1210,7 @@ function handleApi(req, res, url) {
       const payload = JSON.parse(body);
       const { name, fileName, format, content, encoding, shared, tags } = payload;
       if (!content || !String(content).trim()) throw new Error('题库内容为空');
-      if (isCrew(user) && !db.settings.allowUpload) {
+      if (user.role !== 'admin' && !db.settings.allowUpload) {
         throw new Error('管理员已关闭题库上传权限');
       }
       const parsed = await parseBank(name, format, content, encoding, fileName);
@@ -1470,10 +1219,10 @@ function handleApi(req, res, url) {
       const proposed = parsed.questions.length;
       let quesLimit = db.settings.maxQuestionsPerBank || 0;
       if (!AUTH_ENABLED && quesLimit === 0) quesLimit = Number(process.env.MAX_QUESTIONS_PER_BANK) || 0;
-      if (quesLimit > 0 && proposed > quesLimit && isCrew(user)) {
+      if (quesLimit > 0 && proposed > quesLimit && user.role !== 'admin') {
         return sendJSON(res, 400, { ok: false, error: `单个题库题目数不能超过 ${quesLimit} 题` });
       }
-      if (isCrew(user) && limit > 0 && ownerCount >= limit) {
+      if (user.role !== 'admin' && limit > 0 && ownerCount >= limit) {
         return sendJSON(res, 403, { ok: false, error: `题库数量已达上限（每个账号 ${limit} 个）` });
       }
       if (parsed.questions.length === 0) throw new Error('未解析到任何题目，请检查格式');
@@ -1544,7 +1293,7 @@ function handleApi(req, res, url) {
       if (!bank) return sendJSON(res, 404, { ok: false, error: '题库不存在或无访问权限' });
       if (!canManageBank(user, bank)) return sendJSON(res, 403, { ok: false, error: '只有拥有者或管理员可编辑题库' });
       const qLimit = Number(process.env.MAX_QUESTIONS_PER_BANK) || 0;
-      if (qLimit > 0 && bank.questions.length >= qLimit && isCrew(user)) {
+      if (qLimit > 0 && bank.questions.length >= qLimit && user.role !== 'admin') {
         return sendJSON(res, 400, { ok: false, error: `单个题库最多 ${qLimit} 题` });
       }
       const raw = JSON.parse(body);
@@ -1605,9 +1354,9 @@ function handleApi(req, res, url) {
     return sendJSON(res, 200, { ok: true, count: bank.questions.length });
   }
 
-  // GET /api/banks/export-all?format=json|csv|txt|md 批量导出（仅自己上传的；共享题库只读不可导出）
+  // GET /api/banks/export-all?format=json|csv|txt|md 批量导出可见题库
   if (method === 'GET' && parts[1] === 'banks' && parts[2] === 'export-all' && parts.length === 3) {
-    const banks = visibleBanks(user).filter(b => canManageBank(user, b));
+    const banks = visibleBanks(user);
     if (!banks.length) return sendJSON(res, 400, { ok: false, error: '没有可导出的题库' });
     const format = (url.searchParams.get('format') || 'json').toLowerCase();
     const ext = EXPORT_EXT[format] || 'json';
@@ -1624,11 +1373,10 @@ function handleApi(req, res, url) {
     return;
   }
 
-  // GET /api/banks/:id/export?format=json|csv|txt|md 导出单个题库（共享题库仅可练习，不可导出）
+  // GET /api/banks/:id/export?format=json|csv|txt|md 导出单个题库
   if (method === 'GET' && parts[1] === 'banks' && parts[2] && parts[3] === 'export') {
     const bank = accessibleBank(user, parts[2]);
     if (!bank) return sendJSON(res, 404, { ok: false, error: '题库不存在或无访问权限' });
-    if (!canManageBank(user, bank)) return sendJSON(res, 403, { ok: false, error: '共享题库仅可练习，不能导出' });
     const ext = EXPORT_EXT[(url.searchParams.get('format') || 'json').toLowerCase()] || 'json';
     const fname = encodeURIComponent(String(bank.name || '题库').replace(/[\\/:*?"<>|]/g, '_')) + '.' + ext;
     const mime = ext === 'json' ? 'application/json; charset=utf-8'
@@ -1652,7 +1400,6 @@ function handleApi(req, res, url) {
       const banks = ids.map(id => {
         const b = accessibleBank(user, id);
         if (!b) throw new Error('部分题库不存在或无访问权限');
-        if (!canManageBank(user, b)) throw new Error('共享题库仅可练习，不能作为合并来源');
         return b;
       });
       const totalQ = banks.reduce((s, b) => s + b.questions.length, 0);
@@ -1660,7 +1407,7 @@ function handleApi(req, res, url) {
 
       let quesLimit = db.settings.maxQuestionsPerBank || 0;
       if (!AUTH_ENABLED && quesLimit === 0) quesLimit = Number(process.env.MAX_QUESTIONS_PER_BANK) || 0;
-      if (quesLimit > 0 && totalQ > quesLimit && isCrew(user)) {
+      if (quesLimit > 0 && totalQ > quesLimit && user.role !== 'admin') {
         throw new Error(`单个题库题目数不能超过 ${quesLimit} 题（合并后共 ${totalQ} 题）`);
       }
       const mergedName = String(name || '').trim()
@@ -1692,7 +1439,7 @@ function handleApi(req, res, url) {
         questions
       };
       const limit = db.settings.uploadLimit || 0;
-      if (isCrew(user) && limit > 0) {
+      if (user.role !== 'admin' && limit > 0) {
         const ownerCount = db.banks.filter(b => b.owner === user.id).length;
         const removed = deleteSources ? banks.filter(b => b.owner === user.id).length : 0;
         if (ownerCount + 1 - removed > limit) {
@@ -1772,7 +1519,6 @@ function handleApi(req, res, url) {
       ok: true,
       idx: prog.idx, done: prog.done,
       answered: prog.answered.length, total,
-      answeredIds: (prog.answered || []).slice(),   // 答题卡：已答题目 id 列表（新增字段，不影响旧逻辑）
       order: prog.order,
       correctCount: prog.correctCount || 0,
       wrongCount: prog.wrongCount || 0
@@ -1914,7 +1660,7 @@ const server = http.createServer((req, res) => {
     if (AUTH_ENABLED) {
       const u = resolveUser(req);
       if (!u) { res.writeHead(302, { Location: '/login?to=%2Fadmin', 'Cache-Control': 'no-store' }); res.end(); return; }
-      if (!canAdmin(u)) { res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }); res.end(); return; }
+      if (u.role !== 'admin') { res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }); res.end(); return; }
     }
     serveStatic(req, res, '/admin.html');
     return;

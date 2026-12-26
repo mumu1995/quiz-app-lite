@@ -278,7 +278,7 @@ $('#btnEdSave').addEventListener('click', edSave);
 
 $('#btnEdDelete').addEventListener('click', async () => {
   if (edIndex < 0) { toast('请先选择题目'); return; }
-  if (!await UIDialog.confirm({ title: '删除题目', message: '确定删除这道题目？相关的错题与收藏记录也会清除。', danger: true })) return;
+  if (!confirm('确定删除这道题目？相关的错题与收藏记录也会清除。')) return;
   try {
     await api('/api/banks/' + edBankId + '/questions/' + edQuestions[edIndex].id, { method: 'DELETE' });
     toast('已删除该题');
