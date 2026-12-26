@@ -11,12 +11,15 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { Worker } = require('worker_threads');
+const questionImport = require('./question-import');
 
-// 可选解析库（懒加载：缺失时仅影响 Excel/Word 格式，不影响 JSON/CSV/TXT/MD）
-let _XLSX = null, _mammoth = null;
-function loadLib(name) {
-  try { return require(name); } catch (e) { return null; }
-}
+// 文档识别规则与线上 Pro 版（question-import.js）保持一致；
+// xlsx / mammoth 为可选解析库，缺失时仅影响 Excel/Word，不影响 JSON/CSV/TSV/TXT/MD。
+const MB = 1024 * 1024;
+const MAX_UPLOAD_BODY_BYTES = 96 * MB;
+const MAX_EXTRACTED_TEXT = 2 * MB;
+const MAX_DOCX_BYTES = 8 * MB;
 
 const PORT = parseInt(process.env.PORT || '8848', 10);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -636,7 +639,10 @@ function normalizeQuestion(q, i) {
     answerText = answerIndices.length ? String.fromCharCode(65 + answerIndices[0]) : '';
   }
 
-  return { id, type, question, options, answerText, answerIndices, explanation };
+  const answerAlt = Array.isArray(q.answerAlt)
+    ? q.answerAlt.map(x => String(x == null ? '' : x).trim()).filter(Boolean)
+    : [];
+  return { id, type, question, options, answerText, answerIndices, explanation, answerAlt };
 }
 
 // 全角转半角（兼容 Excel 里的全角字母答案，如 Ａ / Ｂ）
@@ -646,320 +652,151 @@ function toHalfWidth(s) {
     .replace(/\u3000/g, ' ');
 }
 
-// 收集选项：支持 选项A / optionA / 裸字母列 a,b,c,d，并按 A→Z 顺序排列
-function collectOptions(obj) {
-  const pairs = [];
-  for (const k of Object.keys(obj)) {
-    const key = String(k).trim().toLowerCase();
-    let letter = null;
-    const m = key.match(/^选项\s*([a-z0-9])$/) || key.match(/^option\s*([a-z0-9])$/);
-    if (m) letter = m[1];
-    else if (/^[a-h]$/.test(key)) letter = key;
-    else continue;
-    const v = obj[k];
-    if (v != null && String(v).trim() !== '') pairs.push([letter, String(v).trim()]);
-  }
-  pairs.sort((x, y) => x[0].localeCompare(y[0]));
-  return pairs.map(p => p[1]);
+// ---------- 文档识别（对齐线上 Pro 版 question-import.js） ----------
+function tooLargeError(message) {
+  const err = new Error(message);
+  err.statusCode = 413;
+  return err;
 }
 
-// 将一行/一条记录映射为原始题目（CSV 与 Excel 共用）
-function rowToQuestion(obj) {
-  const opts = collectOptions(obj);
-  const hasTypeCol = obj.type != null || obj.题型 != null;
-  const typeRaw = String(obj.type != null ? obj.type : (obj.题型 != null ? obj.题型 : 'single'));
-  let type = TYPE_MAP[typeRaw.toLowerCase()] || 'single';
-  const question = String(obj.question != null ? obj.question
-    : (obj.题目 != null ? obj.题目 : (obj.题干 != null ? obj.题干 : ''))).trim();
-  const rawAnswer = obj.answer != null ? String(obj.answer)
-    : (obj.答案 != null ? String(obj.答案) : '');
-  const answer = toHalfWidth(rawAnswer).trim();
-  const explanation = obj.explanation != null ? String(obj.explanation)
-    : (obj.解析 != null ? String(obj.解析) : (obj.分析 != null ? String(obj.分析) : ''));
-  if (!question) return null;
-  // 无「题型」列时按答案自动推断（多数 Excel 题库没有题型列）
-  if (!hasTypeCol) {
-    const letters = answer.replace(/[^A-Za-z]/g, '').toUpperCase();
-    if (/^(正确|错误|对|错|true|false|t|f)$/i.test(answer)) type = 'judge';
-    else if (opts.length === 0) type = answer ? 'fill' : 'single';
-    else if (letters.length > 1) type = 'multiple';
-    else type = 'single';
-  }
-  return { type, question, options: opts, answer, explanation };
-}
-
-function parseCSV(text) {
-  const rows = [];
-  let row = [], field = '', inQ = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (inQ) {
-      if (c === '"') {
-        if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false;
-      } else field += c;
-    } else {
-      if (c === '"') inQ = true;
-      else if (c === ',') { row.push(field); field = ''; }
-      else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-      else if (c === '\r') { /* skip */ }
-      else field += c;
-    }
-  }
-  if (field.length || row.length) { row.push(field); rows.push(row); }
-
-  if (rows.length === 0) return [];
-  const header = rows[0].map(h => h.trim().toLowerCase());
-  const out = [];
-  for (let r = 1; r < rows.length; r++) {
-    const cells = rows[r];
-    if (cells.length === 1 && cells[0].trim() === '') continue;
-    const obj = {};
-    header.forEach((h, idx) => { obj[h] = cells[idx] !== undefined ? cells[idx].trim() : ''; });
-    const q = rowToQuestion(obj);
-    if (q) out.push(q);
-  }
-  return out;
-}
-
-function parseXLSX(buf) {
-  if (!_XLSX) _XLSX = loadLib('xlsx');
-  if (!_XLSX) throw new Error('未安装 xlsx 库，无法解析 Excel，请先执行 npm install');
-  const wb = _XLSX.read(buf, { type: 'buffer' });
-  const ws = wb.Sheets[wb.SheetNames[0]];
-  const rows = _XLSX.utils.sheet_to_json(ws, { defval: '' });
-  const out = [];
-  for (const r of rows) {
-    const obj = {};
-    for (const k of Object.keys(r)) obj[String(k).trim().toLowerCase()] = r[k];
-    const q = rowToQuestion(obj);
-    if (q) out.push(q);
-  }
-  return out;
-}
-
-function parseDOCX(buf) {
-  if (!_mammoth) _mammoth = loadLib('mammoth');
-  if (!_mammoth) throw new Error('未安装 mammoth 库，无法解析 Word，请先执行 npm install');
-  return _mammoth.extractRawText({ buffer: buf }).then(res => res.value);
-}
-
-function stripMarkdown(text) {
-  return text
-    .replace(/^#{1,6}\s+/gm, '')   // 标题
-    .replace(/^\s*>\s?/gm, '')     // 引用
-    .replace(/^\s*[-*+]\s+/gm, '') // 无序列表
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\*([^*]+)\*/g, '$1')
-    .replace(/`([^`]+)`/g, '$1');
-}
-
-// 纯文本题库解析（支持从网页/Word/微信复制的常规结构）
-const Q_START = /^\s*(?:\d+[\.、)】]|[（(]\d+[)）]|【\d+】|第\s*[\d一二三四五六七八九十百千]+\s*题|[一二三四五六七八九十百千]+\s*[、.．)])/;
-const OPT_RE = /^\s*([A-Za-z甲乙丙丁①②③④])\s*[\.、)）:：]\s*(.+)$/;
-const OPT_PAREN_RE = /^\s*[（(【\[]\s*([A-Za-z甲乙丙丁①②③④])\s*[)）】\]]\s*(.+)$/; // (A) / 【A】 / [A]
-const OPT_SPACE_RE = /^\s*([A-Za-z])\s+(\S.*)$/;   // A 选项（空格分隔）
-const OPT_TIGHT_RE = /^\s*([A-Za-z])\s*(\S.*)$/;    // A选项（无分隔符，需连续字母序列确认）
-const INLINE_OPT_RE = /([A-Za-z])\s*[\.、)）:：]\s*(.*?)(?=\s*[A-Za-z]\s*[\.、)）:：]|\s*$)/g;
-const JUDGE_VALUES = ['正确', '错误', '对', '错', 'true', 'false', 't', 'f'];
-
-function parseBlock(lines, numbered) {
-  let question = '';
-  const options = [];
-  let answer = '';
-  let explanation = '';
-  let inQuestion = true;
-
-  // 预扫描：是否存在 ≥2 行以单字母开头且字母连续递增（如 "A选项一 / B选项二"，无分隔符）
-  let tightOk = false;
-  {
-    const seq = lines
-      .map(l => { const m = l.trim().match(OPT_TIGHT_RE); return m ? m[1].toUpperCase().charCodeAt(0) - 65 : -1; })
-      .filter(v => v >= 0);
-    if (seq.length >= 2 && seq[0] === 0) tightOk = seq.every((v, i) => i === 0 || v === seq[i - 1] + 1);
-  }
-
-  for (let i = 0; i < lines.length; i++) {
-    let t = lines[i].trim();
-    const isFirst = i === 0;
-    if (Q_START.test(t)) {
-      const stripped = t.replace(Q_START, '').trim();
-      if (isFirst) {                                  // 块首行的序号 = 题号
-        if (!stripped) continue;
-        t = stripped;
-      } else if (question && !answer && stripped) {   // 块内的数字/中文序号行
-        if (/[？?。．;；]$/.test(stripped)) {
-          question = stripped;   // 像题干（以问号/句号结尾）→ 重置题干，丢弃之前的杂散文本（如 Markdown 标题）
-          inQuestion = true;
-          continue;
-        }
-        options.push(stripped);  // 否则视为选项（如 "1. 苹果"、"一、80"）
-        inQuestion = false;
-        continue;
-      } else if (stripped) t = stripped;
-    }
-    const ansM = t.match(/(?:答案|正确答案|参考答案|答)\s*[:：]?\s*(.+)$/);
-    if (ansM) {
-      answer = ansM[1].trim().replace(/^["'》]|["'《]$/g, '');
-      inQuestion = false;
-      continue;
-    }
-    const expM = t.match(/(?:解析|分析|解答|说明|详解)\s*[:：]?\s*(.+)$/);
-    if (expM) { explanation = expM[1].trim(); continue; }
-
-    // 同行内联多选项优先（如 "A. GET B. POST C. PING D. DELETE"）
-    if (options.length === 0 && !answer && /[A-Za-z]\s*[\.、)）:：]/.test(t)) {
-      const ms = [...t.matchAll(INLINE_OPT_RE)];
-      if (ms.length >= 2) {
-        ms.forEach(m => options.push(m[2].trim()));
-        inQuestion = false;
-        continue;
-      }
-    }
-    // 选项识别：括号包裹 → 标点分隔 → 空格分隔 → 无分隔符(需连续字母序列确认)
-    let om = t.match(OPT_PAREN_RE) || t.match(OPT_RE);
-    if (!om && question && !answer) om = t.match(OPT_SPACE_RE);
-    if (!om && question && !answer && tightOk) om = t.match(OPT_TIGHT_RE);
-    if (om) {
-      inQuestion = false;
-      options.push(om[2].trim());
-      continue;
-    }
-    if (inQuestion) question += (question ? ' ' : '') + t;
-  }
-
-  // 跳过无编号、无选项、无答案的杂散文本（如 Markdown 标题）
-  if (!numbered && !answer && options.length === 0) return null;
-
-  const ansLetters = answer.replace(/[^A-Za-z]/g, '').toUpperCase();
-  const lowAns = answer.trim().toLowerCase();
-  const isJudge = JUDGE_VALUES.includes(lowAns);
-  let type;
-  if (isJudge && (options.length === 0 || (options.length === 2 && /正确|错误/.test(options.join(''))))) {
-    type = 'judge';
-  } else if (options.length === 0) {
-    type = 'fill';
-  } else if (ansLetters.length > 1) {
-    type = 'multiple';
-  } else {
-    type = 'single';
-  }
-  return { type, question: question.trim(), options, answer, explanation };
-}
-
-// 统计/按「答案」标记细分多题（覆盖无编号、无空行的连续文本）
-function countAnswerLines(lines) {
-  return lines.filter(l => /(?:答案|正确答案|参考答案)\s*[:：]?/.test(l)).length;
-}
-function splitByAnswer(lines) {
-  const ansIdx = [];
-  lines.forEach((l, i) => { if (/(?:答案|正确答案|参考答案)\s*[:：]?/.test(l)) ansIdx.push(i); });
-  if (ansIdx.length <= 1) return [lines];
-  const res = [];
-  let start = 0;
-  for (const idx of ansIdx) { res.push(lines.slice(start, idx + 1)); start = idx + 1; }
-  if (start < lines.length) res.push(lines.slice(start));
-  return res;
-}
-
-function parseTXT(text) {
-  text = text.replace(/\r\n?/g, '\n');
-  const rawLines = text.split('\n');
-  const hasNumber = rawLines.some(l => Q_START.test(l.trim()));
-
-  let blocks = [];
-  if (hasNumber) {
-    let cur = null;
-    for (const l of rawLines) {
-      const t = l.trim();
-      if (!t) continue;
-      if (Q_START.test(t)) {
-        if (cur) blocks.push(cur);
-        cur = { lines: [t], numbered: true };
-      } else {
-        if (!cur) cur = { lines: [], numbered: false };
-        cur.lines.push(t);
-      }
-    }
-    if (cur) blocks.push(cur);
-    // 以「答案行」为锚点合并：连续的无答案块并入其后第一个有答案的块
-    // （解决题号与选项同为 "1. / 一、" 时，选项行被误当成新题号切走的问题）
-    const merged = [];
-    let buf = [];
-    const flushBuf = () => {
-      if (!buf.length) return;
-      const lines = [];
-      buf.forEach(b => lines.push(...b.lines));
-      merged.push({ lines, numbered: buf[0].numbered });
-      buf = [];
+// Excel 解析放到独立线程：多工作表识别、表头扫描、异常文件不阻塞主线程
+function parseXLSXAsync(buf) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err, sheets) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { worker.terminate(); } catch (_) { /* ignore */ }
+      if (err) reject(err); else resolve(sheets || []);
     };
-    for (const blk of blocks) {
-      if (countAnswerLines(blk.lines) > 0) { buf.push(blk); flushBuf(); }
-      else buf.push(blk);
-    }
-    flushBuf();
-    blocks = merged;
-  } else {
-    let cur = [];
-    for (const l of rawLines) {
-      const t = l.trim();
-      if (!t) { if (cur.length) { blocks.push({ lines: cur, numbered: false }); cur = []; } }
-      else cur.push(t);
-    }
-    if (cur.length) blocks.push({ lines: cur, numbered: false });
-    if (blocks.length === 0 && rawLines.join('').trim()) blocks = [{ lines: [rawLines.join(' ').trim()], numbered: false }];
-    // 无编号时，若某块内含多个答案行（无空行的连续文本），按答案行细分多题
-    const split = [];
-    for (const blk of blocks) {
-      if (blk.lines.length > 1 && countAnswerLines(blk.lines) >= 2) {
-        for (const sub of splitByAnswer(blk.lines)) split.push({ lines: sub, numbered: false });
-      } else split.push(blk);
-    }
-    blocks = split;
-  }
+    const worker = new Worker(path.join(__dirname, 'xlsx-parse-worker.js'), {
+      workerData: buf,
+      resourceLimits: { maxOldGenerationSizeMb: 256 }
+    });
+    const timer = setTimeout(() => finish(new Error('Excel 解析超时，请拆分后重试')), 10000);
+    worker.once('message', msg => {
+      if (!msg || !msg.ok) {
+        const raw = msg && msg.error ? String(msg.error) : '';
+        if (/Cannot find module 'xlsx'/.test(raw)) return finish(new Error('未安装 xlsx 库，无法解析 Excel，请先执行 npm install'));
+        return finish(new Error('Excel 解析失败，请检查文件是否损坏'));
+      }
+      if (Array.isArray(msg.sheets)) return finish(null, msg.sheets);
+      // 兼容旧 worker 返回值（仅第一个工作表）。
+      finish(null, [{ name: 'Sheet1', rows: msg.rows || [] }]);
+    });
+    worker.once('error', () => finish(new Error('Excel 解析失败，请检查文件是否损坏')));
+    worker.once('exit', code => { if (!settled && code !== 0) finish(new Error('Excel 解析失败，请检查文件是否损坏')); });
+  });
+}
 
-  const out = [];
-  for (const blk of blocks) {
-    const q = parseBlock(blk.lines, blk.numbered);
-    if (q && q.question) out.push(q);
-  }
-  return out;
+// Word 解析同样放独立线程：正文、表格、图片占位一并识别
+function parseDOCXAsync(buf) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { worker.terminate(); } catch (_) { /* ignore */ }
+      if (err) reject(err); else resolve(result || { text: '', tables: [], images: [] });
+    };
+    const worker = new Worker(path.join(__dirname, 'docx-parse-worker.js'), {
+      workerData: buf,
+      resourceLimits: { maxOldGenerationSizeMb: 384 }
+    });
+    const timer = setTimeout(() => finish(new Error('Word 解析超时，请拆分后重试')), 15000);
+    worker.once('message', msg => {
+      if (!msg || !msg.ok) {
+        const raw = msg && msg.error ? String(msg.error) : '';
+        if (/Cannot find module 'mammoth'/.test(raw)) return finish(new Error('未安装 mammoth 库，无法解析 Word，请先执行 npm install'));
+        return finish(new Error('Word 解析失败，请检查文件是否损坏'));
+      }
+      finish(null, {
+        text: String(msg.text || ''),
+        tables: Array.isArray(msg.tables) ? msg.tables : [],
+        images: Array.isArray(msg.images) ? msg.images : []
+      });
+    });
+    worker.once('error', () => finish(new Error('Word 解析失败，请检查文件是否损坏')));
+    worker.once('exit', code => { if (!settled && code !== 0) finish(new Error('Word 解析失败，请检查文件是否损坏')); });
+  });
 }
 
 async function parseBank(name, format, content, encoding, fileName) {
-  format = (format || 'json').toLowerCase();
+  format = String(format || '').toLowerCase();
+  if (!format || format === 'auto') {
+    format = questionImport.detectFormat(fileName || '', content) || 'txt';
+  }
+  // 二进制格式通常由前端以 base64 上传；兼容没显式传 encoding 的 API 调用。
+  if (!encoding && (format === 'docx' || format === 'xlsx' || format === 'xls' || format === 'xlsm')) {
+    const sample = String(content || '').slice(0, 4096);
+    if (sample && /^[A-Za-z0-9+/=\s]+$/.test(sample)) encoding = 'base64';
+  }
   let rawQuestions = [];
-  let metaName = String(name || '').trim();
+  let parsedName = '';
+  // 与 Pro 版船员档的文档识别上限一致：单文件 5MB（Word 8MB），请求体 96MB 硬上限
+  const maxBankBytes = 5 * MB;
+  const maxDocxBytes = MAX_DOCX_BYTES;
+  const contentBytes = encoding === 'base64'
+    ? Buffer.byteLength(String(content || ''), 'base64')
+    : Buffer.byteLength(String(content || ''), 'utf8');
+  const contentLimit = Math.min(MAX_UPLOAD_BODY_BYTES,
+    (format === 'docx' ? maxDocxBytes : maxBankBytes) * 2);
+  if (contentBytes > contentLimit) {
+    throw tooLargeError(format === 'docx'
+      ? `Word 文件不能超过 ${Math.round(maxDocxBytes / MB)} MB`
+      : `单个题库文件不能超过 ${Math.round(maxBankBytes / MB)} MB`);
+  }
 
   // 名称留空时：优先用上传文件名（去掉扩展名）命名，之后才走自动命名
+  let metaName = String(name || '').trim();
+  if (metaName.length > 60) throw new Error('题库名称最多 60 个字符（当前 ' + metaName.length + ' 个）');
   if (!metaName && fileName) {
     const base = String(fileName).split(/[\\/]/).pop().replace(/\.[^.]+$/, '').trim();
     if (base) metaName = base.slice(0, 60);
   }
 
-  if (format === 'xlsx' || format === 'xls') {
+  if (format === 'xlsx' || format === 'xls' || format === 'xlsm') {
     const buf = Buffer.from(content, encoding === 'base64' ? 'base64' : 'binary');
-    rawQuestions = parseXLSX(buf);
+    const sheets = await parseXLSXAsync(buf);
+    const parsed = questionImport.parseWorkbook(sheets);
+    rawQuestions = parsed.questions;
+    parsedName = parsed.name || '';
   } else if (format === 'docx') {
     const buf = Buffer.from(content, encoding === 'base64' ? 'base64' : 'binary');
-    const text = await parseDOCX(buf);
+    if (buf.length > maxDocxBytes) throw tooLargeError(`Word 文件不能超过 ${Math.round(maxDocxBytes / MB)} MB`);
+    const doc = await parseDOCXAsync(buf);
+    const parsed = questionImport.parseDocx({
+      text: String(doc.text || '').slice(0, MAX_EXTRACTED_TEXT),
+      tables: doc.tables || [],
+      images: doc.images || []
+    });
+    rawQuestions = parsed.questions;
+    parsedName = parsed.name || '';
     metaName = metaName || 'Word 题库';
-    rawQuestions = parseTXT(stripMarkdown(text));
-  } else if (format === 'csv') {
-    rawQuestions = parseCSV(content);
+  } else if (format === 'csv' || format === 'tsv') {
+    const parsed = questionImport.parseDelimited(content, fileName || '');
+    rawQuestions = parsed.questions;
+    parsedName = parsed.name || '';
   } else if (format === 'txt' || format === 'md' || format === 'markdown') {
-    rawQuestions = parseTXT(stripMarkdown(content));
+    const parsed = questionImport.parseText(String(content || '').slice(0, MAX_EXTRACTED_TEXT));
+    rawQuestions = parsed.questions;
+    parsedName = parsed.name || '';
   } else { // json
-    const obj = JSON.parse(content);
-    if (Array.isArray(obj)) rawQuestions = obj;
-    else if (obj && Array.isArray(obj.questions)) rawQuestions = obj.questions;
-    else if (obj && Array.isArray(obj.data)) rawQuestions = obj.data;
-    if (obj && obj.name && !metaName) metaName = obj.name;
+    const parsed = questionImport.parseJson(content);
+    rawQuestions = parsed.questions;
+    parsedName = parsed.name || '';
   }
 
+  if (!metaName && parsedName) metaName = String(parsedName).slice(0, 60);
+  const tooManyOptions = rawQuestions.find(q => Array.isArray(q.options) && q.options.length > 10);
+  if (tooManyOptions) throw new Error('单题最多支持 10 个选项，请拆分或精简后再导入');
   const questions = rawQuestions.map((q, i) => normalizeQuestion(q, i)).filter(q => q.question);
   if (!metaName) metaName = '未命名题库';
   return { name: metaName, questions };
 }
+
 
 // ---------- HTTP 工具 ----------
 function sendJSON(res, code, obj, cookie) {
@@ -1018,8 +855,8 @@ function serveStatic(req, res, urlPath) {
 function checkAnswer(q, submitted) {
   if (q.type === 'fill') {
     const a = String(submitted == null ? '' : submitted).trim().toLowerCase();
-    const b = String(q.answerText).trim().toLowerCase();
-    return a === b;
+    const accepted = [q.answerText].concat(Array.isArray(q.answerAlt) ? q.answerAlt : []);
+    return accepted.some(b => a === String(b == null ? '' : b).trim().toLowerCase());
   }
   let sel = Array.isArray(submitted) ? submitted : [submitted];
   sel = sel.map(x => parseInt(x, 10)).filter(x => !isNaN(x)).sort((a, b) => a - b);
@@ -1620,7 +1457,7 @@ function handleApi(req, res, url) {
 
   // POST /api/banks 上传题库
   if (method === 'POST' && parts[1] === 'banks' && parts.length === 2) {
-    return readBody(req).then(async body => {
+    return readBody(req, MAX_UPLOAD_BODY_BYTES).then(async body => {
       const payload = JSON.parse(body);
       const { name, fileName, format, content, encoding, shared, tags } = payload;
       if (!content || !String(content).trim()) throw new Error('题库内容为空');

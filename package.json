@@ -1,14 +1,16 @@
 {
   "name": "quiz-app",
-  "version": "1.1.0",
-  "description": "刷题小程序：自建题库（JSON/CSV/TXT/MD/Excel/Word）、错题集、练习进度持久化，Docker 运行",
+  "version": "1.2.0",
+  "description": "刷题小程序：自建题库（JSON/CSV/TSV/TXT/MD/Excel/Word）、错题集、练习进度持久化，Docker 运行",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test test/question-import.test.js"
   },
   "dependencies": {
     "xlsx": "^0.18.5",
-    "mammoth": "^1.8.0"
+    "mammoth": "^1.8.0",
+    "jszip": "^3.10.2"
   },
   "engines": {
     "node": ">=16"

@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>题岛 · 旧版组件样张（存档）</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    /* 仅预览页自身的说明条，不影响 app 样式 */
+    .pv-banner {
+      position: sticky; top: 0; z-index: 30;
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 10px 20px; background: rgba(11,21,18,.92); color: #fff;
+      font-size: 13px; backdrop-filter: blur(8px);
+    }
+    .pv-banner b { font-weight: 700; }
+    .pv-banner button {
+      background: var(--primary); color: #fff; border: none; cursor: pointer;
+      padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+      box-shadow: 0 4px 12px rgba(84,104,255,.32);
+    }
+    .pv-banner button:hover { transform: translateY(-1px); }
+    .pv-section { max-width: 820px; margin: 24px auto; padding: 0 16px; }
+    .pv-section > h3 {
+      font-size: 15px; color: var(--muted); font-weight: 600; margin: 0 0 12px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .pv-section > h3::before { content: ''; width: 4px; height: 14px; border-radius: 999px; background: var(--warm); }
+    .pv-phone {
+      width: 390px; max-width: 100%; height: 720px; border: 0; border-radius: 26px;
+      box-shadow: var(--shadow-lg); display: block; margin: 0 auto;
+      background: var(--bg);
+    }
+    @media (max-width: 640px) {
+      .pv-banner { padding: 8px 12px; }
+      .pv-phone { border-radius: 0; height: 640px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="pv-banner">
+    <b>🎨 高级感 UI 预览</b>
+    <span>本页直接套用真实 <code>style.css</code>，所见即所得（含夜间模式与移动端）。</span>
+    <button onclick="document.body.classList.toggle('night')">🌗 切换夜间 / 日间</button>
+    <button onclick="document.getElementById('demoModal').classList.toggle('hidden')">🗔 预览交卷弹窗</button>
+  </div>
+  <div class="pv-banner" style="top:0;background:rgba(10,10,10,.92);flex-wrap:wrap;gap:8px;position:static;">
+    <b style="font-size:12px;">主题</b>
+    <span id="pvDots" style="display:flex;flex-wrap:wrap;gap:7px;"></span>
+  </div>
+  <script>
+    const PV_THEMES = [
+      ['', '湖水青 · 默认', '#0e7c8b'],
+      ['mint', '薄荷绿', '#17845c'],
+      ['amber', '暖杏橙', '#ab5a1c'],
+      ['sky', '雾霭蓝', '#2b6a96'],
+      ['lilac', '藕荷紫', '#74549e'],
+      ['slate', '墨竹灰', '#456053'],
+    ];
+    document.getElementById('pvDots').innerHTML = PV_THEMES.map(t =>
+      '<button class="theme-dot" title="' + t[1] + '" onclick="applyPvTheme(\'' + t[0] + '\')" style="background:' + t[2] + ';"></button>'
+    ).join('');
+    function applyPvTheme(id) {
+      document.body.classList.forEach(c => { if (c.startsWith('theme-')) document.body.classList.remove(c); });
+      if (id) document.body.classList.add('theme-' + id);
+    }
+  </script>
+
+  <!-- ============ 顶部导航（玻璃质感） ============ -->
+  <header class="topbar">
+    <div class="brand"><span id="appLogo">📚</span> <span id="appName">题岛 QUIZ ISLAND</span></div>
+    <nav class="tabs">
+      <button class="tab active" data-tab="bank"><span class="ico">📚</span><span class="txt">题库</span></button>
+      <button class="tab" data-tab="practice"><span class="ico">✏️</span><span class="txt">练习</span></button>
+      <button class="tab" data-tab="exam"><span class="ico">📝</span><span class="txt">模拟考试</span></button>
+      <button class="tab" data-tab="wrong"><span class="ico">❌</span><span class="txt">错题集</span></button>
+      <button class="tab" data-tab="fav"><span class="ico">⭐</span><span class="txt">收藏</span></button>
+      <button class="tab" data-tab="user"><span class="ico">👤</span><span class="txt">用户</span></button>
+    </nav>
+  </header>
+
+  <main>
+    <h2>题库管理</h2>
+
+    <!-- 上传题库 -->
+    <div class="card">
+      <h3>上传题库</h3>
+      <p class="hint">支持 <b>JSON</b> 与 <b>CSV</b>。可直接上传文件，或粘贴题库内容。</p>
+      <div class="upload-row">
+        <input type="text" placeholder="题库名称（可选）" />
+        <select><option>自动识别</option><option>JSON</option><option>CSV</option><option>TXT</option><option>Markdown</option><option>Excel</option><option>Word</option></select>
+        <input type="file" />
+      </div>
+      <div class="tag-editor">
+        <div class="te-head">
+          <span class="te-label">分类标签</span>
+          <span class="te-hint">最多 8 个 · 点已有标签快速添加 · 点 × 移除</span>
+        </div>
+        <div class="te-selected">
+          <span class="te-chip">计算机<button type="button" class="te-x">×</button></span>
+          <span class="te-chip">期末<button type="button" class="te-x">×</button></span>
+        </div>
+        <div class="te-input-row">
+          <input type="text" placeholder="输入新标签，回车添加" />
+          <button type="button" class="secondary">添加</button>
+        </div>
+        <div class="te-existing">
+          <span class="te-existing-label">已有标签</span>
+          <div class="te-existing-list">
+            <button type="button" class="tag-chip">英语<small>1</small></button>
+            <button type="button" class="tag-chip">数学<small>3</small></button>
+            <button type="button" class="tag-chip">高频考点<small>2</small></button>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <label class="checkbox"><input type="checkbox" /> 共享给所有账号（只读练习）</label>
+        <button class="primary">上传题库</button>
+        <span class="msg" style="color:var(--ok)">✓ 已上传 2 个题库</span>
+      </div>
+    </div>
+
+    <!-- 我的题库（含标签分类 / 导出 / 合并入口） -->
+    <div class="card">
+      <div class="bank-list-head">
+        <h3>我的题库</h3>
+        <span class="spacer"></span>
+        <button>🧩 合并题库</button>
+        <button>📦 批量导出</button>
+      </div>
+      <div class="bp-tags">
+        <button class="tag-chip on">全部<small>3</small></button>
+        <button class="tag-chip">计算机<small>2</small></button>
+        <button class="tag-chip">英语<small>1</small></button>
+        <button class="tag-chip">期末<small>2</small></button>
+      </div>
+      <div class="bank-list">
+        <div class="bank-item">
+          <div class="info">
+            <div class="name-row"><span class="name">计算机网络 · 精选 200 题</span><span class="tag blue">已共享</span></div>
+            <span class="sub">120 题 · 收藏 8 · 错题 12 · 2026-10-30</span>
+            <span class="bank-tags"><span class="tag mini">计算机</span><span class="tag mini">期末</span></span>
+          </div>
+          <div class="ops">
+            <button>练习</button><button>导出</button><button>标签</button><button class="danger">删除</button>
+          </div>
+        </div>
+        <div class="bank-item shared-bank">
+          <div class="info">
+            <div class="name-row"><span class="name">数据结构与算法</span><span class="tag cyan">👥 张老师</span></div>
+            <span class="sub">300 题 · 共享题库 · 仅可练习</span>
+            <span class="bank-tags"><span class="tag mini">计算机</span></span>
+          </div>
+          <div class="ops">
+            <button>练习</button><button>导出</button>
+          </div>
+        </div>
+        <div class="bank-item">
+          <div class="info">
+            <div class="name-row"><span class="name">英语四级高频词汇</span><span class="tag">私有</span></div>
+            <span class="sub">500 题 · 收藏 21 · 错题 35 · 2026-10-28</span>
+            <span class="bank-tags"><span class="tag mini">英语</span><span class="tag mini">期末</span></span>
+          </div>
+          <div class="ops">
+            <button>练习</button><button>导出</button><button>标签</button><button class="danger">删除</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 合并题库面板 -->
+    <div class="card">
+      <div class="bank-list-head"><h3>合并题库</h3><span class="spacer"></span><button>收起</button></div>
+      <p class="hint">勾选 2 个及以上题库，合并为一个新题库（题目 id 会重新生成，源题库不受影响，除非勾选删除）。</p>
+      <div class="merge-list">
+        <label class="merge-item"><input type="checkbox" checked /><span class="mi-name">计算机网络 · 精选 200 题</span><span class="mi-sub">120 题</span><span class="mi-tags"><span class="tag mini">计算机</span><span class="tag mini">期末</span></span></label>
+        <label class="merge-item"><input type="checkbox" checked /><span class="mi-name">数据结构与算法</span><span class="mi-sub">300 题</span><span class="mi-tags"><span class="tag mini">计算机</span></span></label>
+        <label class="merge-item"><input type="checkbox" /><span class="mi-name">英语四级高频词汇</span><span class="mi-sub">500 题</span><span class="mi-tags"><span class="tag mini">英语</span><span class="tag mini">期末</span></span></label>
+      </div>
+      <div class="merge-form">
+        <input type="text" placeholder="合并后题库名称（留空自动命名）" />
+        <input type="text" placeholder="标签（留空自动继承源题库标签）" />
+        <div class="actions">
+          <label class="checkbox"><input type="checkbox" /> 共享给所有账号</label>
+          <label class="checkbox"><input type="checkbox" /> 合并后删除源题库</label>
+          <button class="primary">开始合并</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 分类选择器（练习 / 错题 / 收藏 / 考试 通用） -->
+    <div class="card">
+      <div class="bank-picker">
+        <div class="bp-head"><span class="bp-label">选择题库</span><span class="bp-hint">按分类筛选</span></div>
+        <div class="bp-tags">
+          <button class="tag-chip on">全部<small>3</small></button>
+          <button class="tag-chip">计算机<small>2</small></button>
+          <button class="tag-chip">英语<small>1</small></button>
+          <button class="tag-chip">未分类<small>1</small></button>
+        </div>
+        <div class="bp-list">
+          <button class="bp-item active"><span class="bp-name">计算机网络 · 精选 200 题</span><span class="bp-sub">120 题 · 已共享</span><span class="bp-tags"><span class="tag mini">计算机</span><span class="tag mini">期末</span></span></button>
+          <button class="bp-item"><span class="bp-name">数据结构与算法 <span class="tag cyan mini">👥 张老师</span></span><span class="bp-sub">300 题</span><span class="bp-tags"><span class="tag mini">计算机</span></span></button>
+          <button class="bp-item"><span class="bp-name">英语四级高频词汇</span><span class="bp-sub">500 题</span><span class="bp-tags"><span class="tag mini">英语</span><span class="tag mini">期末</span></span></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 练习卡片（已提交，展示选项与解析样式） -->
+    <div class="card" id="practiceArea">
+      <div class="q-meta">
+        <span>3 / 20</span>
+        <span class="tag">单选题</span>
+        <span class="jump-box">
+          <label for="jumpInput">跳至</label>
+          <input id="jumpInput" type="number" min="1" value="3" />
+          <button>跳转</button>
+        </span>
+        <span class="prog">已答 2 题</span>
+      </div>
+      <div class="practice-toolbar">
+        <label class="checkbox"><input type="checkbox" /> 显示答案</label>
+        <button class="fav-btn on">★ 已收藏</button>
+        <span class="spacer"></span>
+        <button>退出练习</button>
+      </div>
+      <div class="q-body">在 TCP/IP 四层模型中，负责端到端可靠传输的是哪一层？</div>
+      <div class="q-options">
+        <div class="opt"><span class="letter">A</span><span>网络接口层</span></div>
+        <div class="opt correct"><span class="letter">B</span><span>传输层</span></div>
+        <div class="opt"><span class="letter">C</span><span>网际层</span></div>
+        <div class="opt wrong"><span class="letter">D</span><span>应用层</span></div>
+      </div>
+      <div class="actions">
+        <button>← 上一题</button>
+        <button class="primary">提交答案</button>
+        <button class="hidden">下一题 →</button>
+      </div>
+      <div class="q-result ok">
+        <span class="label">✅ 回答正确</span> 本题答案：<b>B</b>
+        <div class="exp">解析：传输层（TCP/UDP）提供端到端的可靠或不可靠传输；网络接口层负责物理传输，网际层负责路由寻址，应用层面向用户程序。</div>
+      </div>
+    </div>
+
+    <!-- 模拟考试设置 -->
+    <div class="card">
+      <h3>模拟考试 · 设置</h3>
+      <label>选择题库：</label>
+      <select style="margin-bottom:12px"><option>计算机网络 · 精选 200 题</option><option>数据结构与算法</option></select>
+      <div class="actions exam-setup-actions">
+        <label class="checkbox"><input type="checkbox" checked /> 随机抽题</label>
+        <label class="checkbox"><input type="checkbox" checked /> 选完自动下一题</label>
+        <label class="checkbox"><input type="checkbox" checked /> 错题加入错题集</label>
+        <label class="checkbox">题量
+          <select><option>10 题</option><option>20 题</option><option>30 题</option><option>50 题</option><option>全部</option></select>
+        </label>
+        <label class="checkbox">时长
+          <select><option>不限时</option><option>10 分钟</option><option>30 分钟</option><option>60 分钟</option></select>
+        </label>
+        <button class="primary">开始考试</button>
+      </div>
+    </div>
+    <!-- ============ 用户中心（新版） ============ -->
+    <h2>用户中心</h2>
+
+    <div class="card" id="userCard">
+      <div class="user-hero">
+        <span class="u-avatar-big admin">🛡️</span>
+        <div class="user-hero-info">
+          <div class="user-hero-line">
+            <b>李同学</b>
+            <span class="tag">管理员</span>
+          </div>
+          <small>登录账号：lixiaoming</small>
+          <small>可管理账号、题库与系统设置</small>
+        </div>
+      </div>
+      <div class="actions">
+        <button>🔑 修改密码</button>
+        <button class="primary">⚙️ 进入管理后台</button>
+        <span class="spacer"></span>
+        <button class="danger">🚪 退出登录</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>我的练习进度</h3>
+      <div class="bank-list">
+        <div class="bank-item">
+          <div class="info"><span class="name">计算机网络 · 精选 200 题</span><span class="sub">已答 80/120 · 对 68 · 错 12</span></div>
+          <div style="flex:1;max-width:200px;margin-left:16px;">
+            <div style="background:var(--border);height:8px;border-radius:999px;overflow:hidden;">
+              <div style="width:67%;background:var(--primary);height:100%;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 管理员专区：普通用户看不到 -->
+    <div class="card" id="adminCard">
+      <h3>账号管理 <span class="tag">管理员</span></h3>
+      <div class="stat-grid" style="margin-bottom:14px;">
+        <div class="stat"><b>12</b><small>账号总数</small></div>
+        <div class="stat"><b>2</b><small>管理员</small></div>
+        <div class="stat"><b>9</b><small>题库</small></div>
+        <div class="stat"><b>1840</b><small>题目</small></div>
+        <div class="stat"><b>3</b><small>共享题库</small></div>
+        <div class="stat"><b>236</b><small>错题记录</small></div>
+        <div class="stat"><b>5 / 8</b><small>有效邀请码</small></div>
+      </div>
+      <div class="bank-list">
+        <div class="bank-item">
+          <div class="info"><span class="name">李同学 <span class="tag">管理员</span> <span class="tag blue">我</span></span><span class="sub">题库 3 个 · 在线会话 1</span></div>
+          <div class="ops"></div>
+        </div>
+        <div class="bank-item">
+          <div class="info"><span class="name">王同学 <span class="tag cyan">普通用户</span></span><span class="sub">题库 2 个 · 在线会话 1</span></div>
+          <div class="ops">
+            <button>设为管理员</button><button>重置密码</button><button class="danger">删除</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint">进度、错题集与收藏夹按账号完全隔离；题库默认私有，勾选「共享」后其他账号可见且可练习。</p>
+    </div>
+  </main>
+
+  <!-- 显示设置浮层（默认展开，方便预览） -->
+  <button class="disp-toggle" onclick="document.getElementById('dispPanel').classList.toggle('hidden')">🌓 显示</button>
+  <div class="disp-panel" id="dispPanel">
+    <div class="disp-row">
+      <span>夜间模式</span>
+      <label class="switch"><input type="checkbox" onchange="document.body.classList.toggle('night', this.checked)" /><span></span></label>
+    </div>
+    <div class="disp-row col">
+      <span>字号 <b id="fontVal">100%</b></span>
+      <input type="range" min="80" max="180" step="5" value="100" oninput="document.documentElement.style.setProperty('--fs', this.value/100); document.getElementById('fontVal').textContent=this.value+'%'" />
+    </div>
+    <div class="disp-row small">
+      <button>A−</button><button>A＋</button><button>重置</button>
+    </div>
+  </div>
+
+  <!-- 交卷确认弹窗（展示自研 UI，点击顶部「预览交卷弹窗」查看） -->
+  <div class="modal-overlay hidden" id="demoModal" onclick="if(event.target===this)this.classList.add('hidden')">
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-title">确定交卷吗？</div>
+      <div class="modal-message">交卷后将显示成绩与逐题解析，已用时 24:18。确定要交卷吗？</div>
+      <div class="modal-actions">
+        <button class="secondary" onclick="document.getElementById('demoModal').classList.add('hidden')">继续答题</button>
+        <button class="primary" onclick="document.getElementById('demoModal').classList.add('hidden')">交卷</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 移动端预览 ============ -->
+  <div class="pv-section">
+    <h3>📱 移动端预览（底部玻璃导航 + 触摸友好）</h3>
+    <iframe class="pv-phone" src="preview-mobile.html" title="移动端预览"></iframe>
+  </div>
+</body>
+</html>

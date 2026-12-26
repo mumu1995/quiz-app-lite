@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>题岛 · 旧版设计稿（存档）</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%F0%9F%8C%BF%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    /* 设计稿页自身的排版（与应用样式隔离在 .sheet 内） */
+    .sheet {
+      max-width: 1180px; margin: 0 auto; padding: 56px 28px 96px;
+    }
+    .sheet-eyebrow {
+      font-family: var(--mono); font-size: 11.5px; letter-spacing: .16em;
+      text-transform: uppercase; color: var(--primary); margin-bottom: 14px;
+    }
+    .sheet h1 {
+      font-size: 40px; line-height: 1.15; font-weight: 700; letter-spacing: -.02em;
+      margin: 0 0 14px; max-width: 22ch;
+    }
+    .sheet-lede { font-size: 16px; line-height: 1.75; color: var(--muted); max-width: 62ch; margin: 0 0 22px; }
+    .sheet-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 56px; }
+    .sheet-meta span {
+      font-size: 12.5px; color: var(--muted); padding: 5px 13px;
+      border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--card);
+    }
+    .sheet-sec { margin-bottom: 56px; }
+    .sheet-sec > h2 {
+      font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+      color: var(--muted); margin: 0 0 20px; padding-bottom: 12px;
+      border-bottom: 1px solid var(--border); display: block;
+    }
+    .sheet-sec > h2::before { display: none; }
+
+    /* 配色 */
+    .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+    .sw { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--card); }
+    .sw i { display: block; height: 76px; }
+    .sw div { padding: 11px 13px; }
+    .sw b { display: block; font-size: 13px; font-weight: 650; }
+    .sw code { font-family: var(--mono); font-size: 11.5px; color: var(--muted); letter-spacing: .04em; }
+
+    /* 6 套配色切换条 */
+    .theme-switch-wrap { margin-top: 22px; }
+    .tsw-label { font-size: 12.5px; color: var(--text); font-weight: 600; margin-bottom: 12px; }
+    .tsw-label span { color: var(--muted); font-weight: 400; margin-left: 6px; }
+    .theme-switch { display: flex; flex-wrap: wrap; gap: 9px; }
+    .tsw {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 7px 14px 7px 9px; border-radius: var(--radius-pill);
+      border: 1px solid var(--border); background: var(--card);
+      font-size: 12.5px; font-weight: 500; color: var(--text); cursor: pointer;
+      transition: border-color .14s ease, box-shadow .14s ease, transform .14s ease;
+    }
+    .tsw:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+    .tsw i { width: 16px; height: 16px; border-radius: 50%; display: block; }
+    .tsw.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); font-weight: 650; }
+
+    /* 组件样张 */
+    .spec { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 780px) { .spec { grid-template-columns: 1fr; } }
+    .spec-card { border: 1px solid var(--border); border-radius: 16px; padding: 22px; background: var(--card); }
+    .spec-card h3 { margin: 0 0 16px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+    .spec-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .spec-row + .spec-row { margin-top: 14px; }
+    .spec-stack { display: flex; flex-direction: column; gap: 10px; }
+
+    /* 设备框 */
+    .devices { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 26px; align-items: start; }
+    @media (max-width: 900px) { .devices { grid-template-columns: 1fr; } }
+    .browser {
+      border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+      box-shadow: var(--shadow-lg); background: var(--bg); display: flex; flex-direction: column;
+    }
+    .browser-bar {
+      display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+      background: var(--card); border-bottom: 1px solid var(--border);
+    }
+    .browser-bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--surface-3); }
+    .browser-bar span {
+      margin-left: 8px; flex: 1; font-family: var(--mono); font-size: 11px; color: var(--muted);
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-pill);
+      padding: 3px 12px; letter-spacing: .02em;
+    }
+    .browser .app-view { position: relative; display: flex; align-items: stretch; }
+    .browser .app-view .topbar {
+      position: static; flex: 0 0 196px; width: 196px; height: auto;
+      padding: 16px 10px; gap: 14px;
+      border-right: 1px solid var(--border); border-bottom: none;
+    }
+    .browser .app-view .brand { padding: 0 8px; font-size: 13px; }
+    .browser .app-view .tab { padding: 8px 10px; font-size: 12.5px; gap: 8px; }
+    .app-view main { flex: 1; min-width: 0; margin: 0; padding: 22px 22px 26px; max-width: 100%; }
+    .app-view .kb-hint, .app-view .swipe-hint { display: none; }
+
+    /* 手机框 */
+    .phone {
+      width: 372px; max-width: 100%; margin: 0 auto; padding: 9px;
+      border-radius: 44px; background: #dfeae5; border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-lg);
+    }
+    .phone .screen {
+      border-radius: 36px; overflow: hidden; background: var(--bg);
+      background-image: radial-gradient(120% 60% at 50% -10%, var(--bg-tint) 0%, rgba(255,255,255,0) 62%);
+      position: relative; min-height: 620px; padding-bottom: 4px;
+    }
+    .phone .screen .topbar {
+      position: absolute; bottom: 0; left: 0; right: 0; margin: 0;
+      width: auto; height: auto;
+      padding: 6px 6px 14px; flex-direction: column; align-items: stretch; gap: 0;
+      border-top: 1px solid var(--border); border-bottom: none;
+      background: var(--card); backdrop-filter: none;
+    }
+    .phone .screen .brand { display: none; }
+    .phone .screen .tabs { width: 100%; gap: 2px; }
+    .phone .screen .tab {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 2px; padding: 6px 1px; border-radius: 12px; font-size: 10.5px; white-space: nowrap;
+      border-color: transparent; background: transparent; box-shadow: none;
+    }
+    .phone .screen .tab .ico { display: block; font-size: 19px; line-height: 1.1; }
+    .phone .screen .tab.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+    .phone .screen main { margin: 0; padding: 16px 14px 92px; max-width: 100%; }
+    .phone .screen .card { padding: 17px 15px; border-radius: 16px; }
+    .phone .screen .kb-hint { display: none; }
+    .phone .screen .swipe-hint { display: block; text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 12px; }
+    .phone .screen #btnPrev, .phone .screen #btnNext { display: none; }
+
+    /* 夜间样张：把夜间令牌挂到容器上（真实应用是把 .night 加在 body） */
+    .night-card {
+      --bg: #0b1512; --bg-tint: #10201c; --card: #12211d; --surface-2: #172a25; --surface-3: #1e352e;
+      --primary: #108b99; --primary-hover: #129aa9; --primary-d: #0c7681;
+      --primary-soft: rgba(56,199,190,.12); --accent: #4fd1bd; --accent-soft: rgba(79,209,189,.14);
+      --warm: #f0a86a; --warm-soft: rgba(240,168,106,.16);
+      --text: #e9f5f1; --muted: #93aca4;
+      --ok: #45c48c; --ok-soft: rgba(69,196,140,.12); --err: #ef7a72; --err-soft: rgba(239,122,114,.12);
+      --border: #1f332d; --border-strong: #2b473e;
+      background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 20px; padding: 26px;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: center;
+    }
+    @media (max-width: 780px) { .night-card { grid-template-columns: 1fr; } }
+    .night-card .opt { background: var(--bg); }
+    .night-card .opt .letter { background: var(--surface-3); color: var(--muted); }
+    .night-card .opt.selected { background: rgba(79,209,189,.12); border-color: var(--accent); }
+    .night-card .opt.selected .letter { background: var(--primary); color: #fff; }
+    .night-card h2 { font-size: 15px; margin: 0 0 16px; color: var(--text); }
+    .night-card .q-body { font-size: 15.5px; margin-bottom: 14px; }
+    .night-note { font-size: 13px; color: var(--muted); line-height: 1.8; }
+
+    .cap {
+      font-size: 12.5px; color: var(--muted); margin: 12px 2px 0; display: flex; gap: 8px; align-items: baseline;
+    }
+    .cap b { color: var(--text); font-weight: 600; font-size: 13px; }
+    .sheet-foot {
+      border-top: 1px solid var(--border); padding-top: 22px; margin-top: 8px;
+      font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .sheet-foot a { color: var(--primary); text-decoration: none; }
+    .sheet-foot a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+<div class="sheet">
+
+  <div class="sheet-eyebrow">UI Spec · 2026.11</div>
+  <h1>「清新」题岛 QUIZ ISLAND</h1>
+  <p class="sheet-lede">
+    薄荷纸感的底、湖水青的主色、一点暖杏做呼吸点。整套界面只让一个颜色承担功能语义，
+    其余交给留白、发丝描边和极轻投影——安静，但每一处都收拾干净。
+  </p>
+  <div class="sheet-meta">
+    <span>日间 / 夜间双模</span>
+    <span>6 套同源配色可切换</span>
+    <span>桌面 + 移动端</span>
+    <span>WCAG AA 对比度</span>
+  </div>
+
+  <!-- 配色 -->
+  <section class="sheet-sec">
+    <h2>配色 · Palette</h2>
+    <div class="swatches">
+      <div class="sw"><i style="background:#f5f9f7"></i><div><b>宣纸底</b><code>#F5F9F7</code></div></div>
+      <div class="sw"><i style="background:#edf5f1"></i><div><b>薄荷面</b><code>#EDF5F1</code></div></div>
+      <div class="sw"><i style="background:#0e7c8b"></i><div><b>湖水青 · 主色</b><code>#0E7C8B</code></div></div>
+      <div class="sw"><i style="background:#e9955a"></i><div><b>暖杏 · 点缀</b><code>#E9955A</code></div></div>
+      <div class="sw"><i style="background:#14302b"></i><div><b>墨绿 · 正文</b><code>#14302B</code></div></div>
+      <div class="sw"><i style="background:#e2ece7"></i><div><b>发丝描边</b><code>#E2ECE7</code></div></div>
+    </div>
+
+    <div class="theme-switch-wrap">
+      <div class="tsw-label">6 套同源配色 <span>同一副骨架，只换主色与色温 · 点击即切换</span></div>
+      <div class="theme-switch" id="themeSwitch"></div>
+    </div>
+  </section>
+
+  <!-- 组件 -->
+  <section class="sheet-sec">
+    <h2>组件 · Components</h2>
+    <div class="spec">
+      <div class="spec-card">
+        <h3>按钮与输入</h3>
+        <div class="spec-row">
+          <button class="primary">开始练习</button>
+          <button>导出题库</button>
+          <button class="danger">删除</button>
+          <button disabled>已完成</button>
+        </div>
+        <div class="spec-row">
+          <input type="text" placeholder="题库名称" style="flex:1;min-width:150px;padding:11px 14px;border:1px solid var(--border);border-radius:12px;font-size:14px;font-family:inherit;background:var(--bg);color:var(--text);" />
+          <span class="tag blue">已共享</span>
+          <span class="tag cyan">计算机</span>
+          <span class="tag">私有</span>
+        </div>
+      </div>
+      <div class="spec-card">
+        <h3>选项五行状态</h3>
+        <div class="q-options" style="gap:8px">
+          <div class="opt" style="padding:11px 14px;font-size:14px"><span class="letter">A</span><span>传输层协议，提供可靠连接</span></div>
+          <div class="opt selected" style="padding:11px 14px;font-size:14px"><span class="letter">B</span><span>已选：应用层协议</span></div>
+          <div class="opt correct" style="padding:11px 14px;font-size:14px"><span class="letter">C</span><span>正确：网络层协议</span></div>
+          <div class="opt wrong" style="padding:11px 14px;font-size:14px"><span class="letter">D</span><span>错误：数据链路层</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 界面 -->
+  <section class="sheet-sec">
+    <h2>界面 · Screens</h2>
+    <div class="devices">
+
+      <!-- 桌面：题库 -->
+      <div>
+        <div class="browser">
+          <div class="browser-bar"><i></i><i></i><i></i><span>localhost:8848 — 题库</span></div>
+          <div class="app-view">
+            <header class="topbar">
+              <div class="brand"><span id="appLogo2" style="display:inline-flex;align-items:center;justify-content:center;height:32px;min-width:32px;padding:0 8px;border-radius:10px;background:var(--primary);color:#fff;font-size:15px">📚</span> <span>题岛 QUIZ ISLAND</span></div>
+              <nav class="tabs">
+                <button class="tab active"><span class="ico">📚</span><span class="txt">题库</span></button>
+                <button class="tab"><span class="ico">✏️</span><span class="txt">练习</span></button>
+                <button class="tab"><span class="ico">📝</span><span class="txt">模拟考试</span></button>
+                <button class="tab"><span class="ico">❌</span><span class="txt">错题集</span></button>
+                <button class="tab"><span class="ico">⭐</span><span class="txt">收藏</span></button>
+                <button class="tab"><span class="ico">👤</span><span class="txt">用户</span></button>
+              </nav>
+            </header>
+            <main>
+              <h2>题库管理</h2>
+              <div class="card">
+                <h3>我的题库</h3>
+                <div class="bank-list-head">
+                  <div class="bp-tags">
+                    <button class="tag-chip on">全部 <small>3</small></button>
+                    <button class="tag-chip">计算机 <small>2</small></button>
+                    <button class="tag-chip">英语 <small>1</small></button>
+                  </div>
+                </div>
+                <div class="bank-list">
+                  <div class="bank-item">
+                    <div class="info">
+                      <div class="name-row"><span class="name">计算机网络 · 精选 200 题</span><span class="tag">私有</span></div>
+                      <span class="sub">200 题 · 收藏 8 · 错题 12 · 2026-10-30</span>
+                      <span class="bank-tags"><span class="tag mini">计算机</span><span class="tag mini">期末</span></span>
+                    </div>
+                    <div class="ops"><button class="primary ops-main">练习</button><button class="ops-more-btn">⋯</button></div>
+                  </div>
+                  <div class="bank-item shared-bank">
+                    <div class="info">
+                      <div class="name-row"><span class="name">数据结构与算法</span><span class="tag blue">已共享</span><span class="tag cyan">👥 张老师</span></div>
+                      <span class="sub">300 题 · 共享题库 · 仅可练习</span>
+                      <span class="bank-tags"><span class="tag mini">计算机</span></span>
+                    </div>
+                    <div class="ops"><button class="primary ops-main">练习</button><button class="ops-more-btn">⋯</button></div>
+                  </div>
+                  <div class="bank-item">
+                    <div class="info">
+                      <div class="name-row"><span class="name">英语四级高频词汇</span><span class="tag">私有</span></div>
+                      <span class="sub">500 题 · 收藏 21 · 错题 35 · 2026-10-28</span>
+                      <span class="bank-tags"><span class="tag mini">英语</span></span>
+                    </div>
+                    <div class="ops"><button class="primary ops-main">练习</button><button class="ops-more-btn">⋯</button></div>
+                  </div>
+                </div>
+              </div>
+            </main>
+          </div>
+        </div>
+        <p class="cap"><b>桌面 · 题库</b><span>白纸卡片、发丝描边，列表靠留白分组</span></p>
+      </div>
+
+      <!-- 手机：练习 -->
+      <div>
+        <div class="phone">
+          <div class="screen">
+            <main>
+              <h2>练习</h2>
+              <div class="card" style="margin-bottom:0">
+                <div class="q-meta">
+                  <span id="qIndex">7 / 20</span>
+                  <span class="tag">单选题</span>
+                  <span class="prog">正确率 86%</span>
+                </div>
+                <div class="q-body">OSI 七层模型中，负责端到端可靠传输的是哪一层？</div>
+                <div class="q-options">
+                  <div class="opt"><span class="letter">A</span><span>网络层</span></div>
+                  <div class="opt selected"><span class="letter">B</span><span>传输层</span></div>
+                  <div class="opt"><span class="letter">C</span><span>会话层</span></div>
+                  <div class="opt"><span class="letter">D</span><span>数据链路层</span></div>
+                </div>
+                <div class="actions">
+                  <button class="primary" style="flex:1">提交答案</button>
+                </div>
+                <div class="swipe-hint">↑ 上滑下一题 · ↓ 下滑上一题</div>
+              </div>
+            </main>
+            <header class="topbar">
+              <nav class="tabs">
+                <button class="tab"><span class="ico">📚</span><span class="txt">题库</span></button>
+                <button class="tab active"><span class="ico">✏️</span><span class="txt">练习</span></button>
+                <button class="tab"><span class="ico">📝</span><span class="txt">考试</span></button>
+                <button class="tab"><span class="ico">❌</span><span class="txt">错题</span></button>
+                <button class="tab"><span class="ico">⭐</span><span class="txt">收藏</span></button>
+                <button class="tab"><span class="ico">👤</span><span class="txt">用户</span></button>
+              </nav>
+            </header>
+          </div>
+        </div>
+        <p class="cap"><b>移动端 · 练习</b><span>A/B/C/D 做成圆徽，拇指距离更短</span></p>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- 桌面练习 -->
+  <section class="sheet-sec">
+    <div class="browser">
+      <div class="browser-bar"><i></i><i></i><i></i><span>localhost:8848 — 练习</span></div>
+      <div class="app-view">
+        <main style="margin-top:22px">
+          <h2>练习</h2>
+          <div class="card">
+            <div class="q-meta">
+              <span id="qIndex2">12 / 20</span>
+              <span class="tag">单选题</span>
+              <span class="prog">连续答对 4 题</span>
+            </div>
+            <div class="practice-toolbar">
+              <label class="checkbox"><input type="checkbox" /> 显示答案</label>
+              <button class="fav-btn on">★ 已收藏</button>
+              <span class="spacer"></span>
+              <button>退出练习</button>
+            </div>
+            <div class="q-body">HTTPS 默认使用的端口号是？</div>
+            <div class="q-options">
+              <div class="opt"><span class="letter">A</span><span>80</span></div>
+              <div class="opt correct"><span class="letter">B</span><span>443</span><span class="mark" style="margin-left:auto">✓</span></div>
+              <div class="opt"><span class="letter">C</span><span>8080</span></div>
+              <div class="opt"><span class="letter">D</span><span>22</span></div>
+            </div>
+            <div class="actions">
+              <button>← 上一题</button>
+              <button class="primary">下一题 →</button>
+            </div>
+            <div class="q-result ok">
+              <div class="label">✓ 回答正确</div>
+              <div class="exp">HTTPS 在 TLS 之上复用 HTTP 语义，默认端口 443；80 是明文 HTTP 的端口。</div>
+            </div>
+            <div class="kb-hint">快捷键：A/B/C/D 选项 · Enter 提交/下一题 · ←/→ 切换题目 · 滚轮切换上一题/下一题</div>
+          </div>
+        </main>
+      </div>
+    </div>
+    <p class="cap"><b>桌面 · 答对状态</b><span>正确项用墨绿，解析条留一条左侧色边</span></p>
+  </section>
+
+  <!-- 夜间 -->
+  <section class="sheet-sec">
+    <h2>夜间 · Dark</h2>
+    <div class="night-card">
+      <div>
+        <h2>同一套界面，换到深松林</h2>
+        <div class="q-body">下列哪个协议属于应用层？</div>
+        <div class="q-options">
+          <div class="opt" style="padding:12px 14px"><span class="letter">A</span><span>TCP</span></div>
+          <div class="opt selected" style="padding:12px 14px"><span class="letter">B</span><span>HTTP</span></div>
+          <div class="opt" style="padding:12px 14px"><span class="letter">C</span><span>IP</span></div>
+        </div>
+      </div>
+      <div class="night-note">
+        夜间不换骨架，只把画布换成同色温的深色（以湖水青为例：底 #0B1512、卡片 #12211D、文字 #E9F5F1）。
+        主色压深一档保白字可读，强调色提亮，用来画描边与焦点；其余 5 套各有自己的夜间底，切到哪套都不会串色。
+      </div>
+    </div>
+  </section>
+
+  <script>
+    (function () {
+      const THEMES = [
+        ['', '湖水青', '#0e7c8b'],
+        ['mint', '薄荷绿', '#17845c'],
+        ['amber', '暖杏橙', '#ab5a1c'],
+        ['sky', '雾霭蓝', '#2b6a96'],
+        ['lilac', '藕荷紫', '#74549e'],
+        ['slate', '墨竹灰', '#456053'],
+      ];
+      const box = document.getElementById('themeSwitch');
+      const cur = new URLSearchParams(location.search).get('theme') || '';
+      function apply(id) {
+        document.body.classList.forEach(c => { if (c.startsWith('theme-')) document.body.classList.remove(c); });
+        if (id) document.body.classList.add('theme-' + id);
+        box.querySelectorAll('.tsw').forEach(b => b.classList.toggle('on', b.dataset.id === id));
+      }
+      box.innerHTML = THEMES.map(([id, name, c]) =>
+        `<button class="tsw" data-id="${id}"><i style="background:${c}"></i>${name}</button>`
+      ).join('');
+      box.querySelectorAll('.tsw').forEach(b => b.addEventListener('click', () => apply(b.dataset.id)));
+      apply(THEMES.some(t => t[0] === cur) ? cur : '');
+    })();
+  </script>
+
+  <div class="sheet-foot">
+    <span>设计令牌写在 <code style="font-family:var(--mono)">style.css</code> 的 :root 与 body.night 里，主题系统与深浅模式共用同一套变量。</span>
+    <span><a href="index.html">进入应用 →</a></span>
+  </div>
+
+</div>
+</body>
+</html>

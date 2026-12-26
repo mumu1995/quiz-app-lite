@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>题岛 · 旧版移动端样张（存档）</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 顶栏（手机端变为底部导航；用户名 #userChip 与桌面端一样位于其内部） -->
+  <header class="topbar">
+    <div class="brand"><span>📚</span> <span>题岛 QUIZ ISLAND</span></div>
+    <nav class="tabs">
+      <button class="tab" data-tab="bank"><span class="ico">📚</span><span class="txt">题库</span></button>
+      <button class="tab active" data-tab="practice"><span class="ico">✏️</span><span class="txt">练习</span></button>
+      <button class="tab" data-tab="exam"><span class="ico">📝</span><span class="txt">模拟考试</span></button>
+      <button class="tab" data-tab="wrong"><span class="ico">❌</span><span class="txt">错题集</span></button>
+      <button class="tab" data-tab="fav"><span class="ico">⭐</span><span class="txt">收藏</span></button>
+      <button class="tab" data-tab="user"><span class="ico">👤</span><span class="txt">用户</span></button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="panel active">
+      <h2>练习</h2>
+      <div class="card" id="practiceArea">
+        <div class="q-meta">
+          <span>3 / 20</span>
+          <span class="tag">单选题</span>
+          <span class="jump-box">
+            <label for="jumpInput">跳至</label>
+            <input id="jumpInput" type="number" min="1" value="3" />
+            <button>跳转</button>
+          </span>
+          <span class="prog">已答 2 题</span>
+        </div>
+        <div class="practice-toolbar">
+          <label class="checkbox"><input type="checkbox" /> 显示答案</label>
+          <button class="fav-btn on">★ 已收藏</button>
+          <span class="spacer"></span>
+          <button>退出练习</button>
+        </div>
+        <div class="q-body">在 TCP/IP 四层模型中，负责端到端可靠传输的是哪一层？</div>
+        <div class="q-options">
+          <div class="opt"><span class="letter">A</span><span>网络接口层</span></div>
+          <div class="opt correct"><span class="letter">B</span><span>传输层</span></div>
+          <div class="opt"><span class="letter">C</span><span>网际层</span></div>
+          <div class="opt wrong"><span class="letter">D</span><span>应用层</span></div>
+        </div>
+        <div class="q-result no">
+          <span class="label">✅ 回答正确</span> 本题答案：<b>B</b>
+          <div class="exp">解析：传输层（TCP/UDP）提供端到端的可靠或不可靠传输，网络接口层负责物理传输，网际层负责路由寻址，应用层面向用户程序。</div>
+        </div>
+      </div>
+      <div class="swipe-hint">↑ 上滑下一题 · ↓ 下滑上一题</div>
+    </section>
+  </main>
+</body>
+</html>
