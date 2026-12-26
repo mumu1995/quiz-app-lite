@@ -1,0 +1,26 @@
+version: "3.8"
+
+services:
+  quiz:
+    build: .
+    image: quiz-app:latest
+    container_name: quiz-app
+    ports:
+      - "8848:8848"
+    environment:
+      - PORT=8848
+      - DATA_DIR=/data
+      # ---- 账号与多人隔离（均为可选，改后需 docker compose up -d --build 生效）----
+      # - AUTH_ENABLED=0            # 设为 0：免登录单机模式（退回所有人共用一份数据）
+      # - ALLOW_REGISTER=0          # 设为 0：关闭自助注册，账号由管理员在后台分配
+      # - REGISTER_CODE=你的邀请码   # 设置后注册须填写该邀请码
+      # - SESSION_DAYS=30           # 登录有效期（天）
+      - INIT_ADMIN_USER=admin       # 初始管理员账号（首次启动写入数据卷）
+      - INIT_ADMIN_PASS=123456     # 初始管理员密码（仅首次初始化生效）
+      # - SECURE_COOKIE=1           # HTTPS 部署时设为 1
+    volumes:
+      - quiz-data:/data
+    restart: unless-stopped
+
+volumes:
+  quiz-data:
